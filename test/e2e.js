@@ -250,6 +250,7 @@ async function run() {
         `CALL-${tag}2\tمريض آخر\t0551112244\tد. خالد الحربي\t${new Date(Date.now() - 86400000).toISOString().slice(0, 10)}\t11:40`,
         `BAD ROW\tx\t123\t\t\t`
       ].join('\n');
+      await page.click('[data-imp=paste]'); // the window opens on «ملف Excel»
       await page.fill('#impText', paste);
       await page.waitForSelector('#impGo:not([disabled])');
       assert.match(await page.innerText('#impHint'), /3 صف/);

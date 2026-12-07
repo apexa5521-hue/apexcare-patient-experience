@@ -1274,7 +1274,20 @@ window.PE_DICT = {
 "القسم": "Department",
 "عادية": "Okay",
 "راضٍ": "Satisfied",
-"حُدد": "Selected"
+"حُدد": "Selected",
+"استيراد زيارات": "Import visits",
+"رفع ملف CRM وإسناد": "Upload CRM file and assign",
+"فحص جودة ملفات": "Check file quality",
+"ملف Excel": "Excel file",
+"نسخ ولصق": "Copy and paste",
+"ملف Excel أو CSV": "Excel or CSV file",
+"انسخ الصفوف من Excel والصقها هنا مع صف العناوين": "Copy the rows from Excel and paste them here with the header row",
+"اختر الملف…": "Choose the file…",
+"جارٍ قراءة الملف…": "Reading the file…",
+"طريقة الاستيراد": "Import method",
+"الأعمدة المقروءة (بالعناوين):": "Columns read (by header):",
+"تعذّرت قراءة الملف. احفظه بصيغة ‎.xlsx أو ‎.csv وحاول مجدداً": "Could not read the file. Save it as .xlsx or .csv and try again",
+"اضغط «رفع ملف CRM وإسناد» أو «فحص جودة ملفات» أعلاه واختر ملف المرضى المصدّر من CRM.": "Click «Upload CRM file and assign» or «Check file quality» above and choose the patient file exported from CRM."
 }
 ;
 
