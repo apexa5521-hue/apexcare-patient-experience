@@ -176,6 +176,62 @@ function callRoutes() {
     res.json({ ok: true, date: today, assigned: false, done, target: settings.dailyMinPerStaff, met: done >= settings.dailyMinPerStaff });
   });
 
+  /* ---------- undo: imports, their assignment, single visits ---------- */
+  // Visits that already have a recorded experience are kept: the experience stays in the log.
+  r.get('/batches', requirePerm('importCalls'), async (req, res) => {
+    const { db, config } = req.ctx;
+    const batches = await must(db.from('call_batches').select('*').order('created_at', { ascending: false }).limit(30));
+    const rows = batches.length ? await must(db.from('call_queue').select('batch_id,status,assigned_to,experience_id').in('batch_id', batches.map(b => b.id))) : [];
+    res.json({
+      ok: true,
+      batches: batches.map(b => {
+        const mine = rows.filter(c => c.batch_id === b.id);
+        return {
+          id: b.id, at: formatLocal(b.created_at, config.tz), by: b.created_by || '', source: b.source, label: b.label || '',
+          total: mine.length, open: mine.filter(c => OPEN.includes(c.status)).length,
+          surveyed: mine.filter(c => c.experience_id).length, assigned: mine.filter(c => c.assigned_to).length
+        };
+      })
+    });
+  });
+
+  // Cancel the assignment of an import: its visits go back to anyone, with no daily target.
+  r.post('/batches/:id/unassign', requirePerm('importCalls'), async (req, res) => {
+    const { db } = req.ctx;
+    if (!UUID_RE.test(req.params.id)) throw new UserError('الاستيراد غير موجود', 404);
+    const rows = await must(db.from('call_queue').update({ assigned_to: null, target_date: null, updated_by: req.user.username })
+      .eq('batch_id', req.params.id).select('id'));
+    await audit(db, req.user.username, 'unassign_batch', `${req.params.id} rows=${rows.length}`);
+    res.json({ ok: true, updated: rows.length });
+  });
+
+  // Delete an import: removes its visits that have no recorded experience.
+  r.delete('/batches/:id', requirePerm('importCalls'), async (req, res) => {
+    const { db } = req.ctx;
+    if (!UUID_RE.test(req.params.id)) throw new UserError('الاستيراد غير موجود', 404);
+    const batch = await must(db.from('call_batches').select('id').eq('id', req.params.id).maybeSingle());
+    if (!batch) throw new UserError('الاستيراد غير موجود', 404);
+    const all = await must(db.from('call_queue').select('id,experience_id').eq('batch_id', batch.id));
+    const drop = all.filter(c => !c.experience_id).map(c => c.id);
+    if (drop.length) await must(db.from('call_queue').delete().in('id', drop));
+    const kept = all.length - drop.length;
+    if (!kept) await must(db.from('call_batches').delete().eq('id', batch.id));
+    await audit(db, req.user.username, 'delete_batch', `${batch.id} deleted=${drop.length} kept=${kept}`);
+    res.json({ ok: true, deleted: drop.length, kept });
+  });
+
+  // Delete one visit from the list (not one already surveyed).
+  r.delete('/:id', requirePerm('importCalls'), async (req, res) => {
+    const { db } = req.ctx;
+    if (!UUID_RE.test(req.params.id)) throw new UserError('سجل الاتصال غير موجود', 404);
+    const c = await must(db.from('call_queue').select('id,experience_id').eq('id', req.params.id).maybeSingle());
+    if (!c) throw new UserError('سجل الاتصال غير موجود', 404);
+    if (c.experience_id) throw new UserError('هذه الزيارة سُجّلت لها تجربة، فلا تُحذف من القائمة');
+    await must(db.from('call_queue').delete().eq('id', c.id));
+    await audit(db, req.user.username, 'delete_call', c.id);
+    res.json({ ok: true });
+  });
+
   // Give a visit to an employee (or back to anyone with userId null).
   r.post('/:id/assign', requirePerm('importCalls'), async (req, res) => {
     const { db } = req.ctx;
@@ -219,13 +275,16 @@ function callRoutes() {
       }
     });
     let inserted = 0;
+    // Recorded as one import, so it can be undone from the call list.
+    const batch = await must(db.from('call_batches').insert({ created_by: req.user.username, source: 'استيراد', label: `${rows.length} صف` }).select('id').single());
     if (good.size) {
       const out = await must(db.from('call_queue')
-        .upsert([...good.values()], { onConflict: 'file_no,visit_at', ignoreDuplicates: true })
+        .upsert([...good.values()].map(x => ({ ...x, batch_id: batch.id })), { onConflict: 'file_no,visit_at', ignoreDuplicates: true })
         .select('id'));
       inserted = out.length;
     }
-    await audit(db, req.user.username, 'import_calls', `rows=${rows.length} inserted=${inserted} errors=${errors.length}`);
+    await must(db.from('call_batches').update({ total: inserted }).eq('id', batch.id));
+    await audit(db, req.user.username, 'import_calls', `batch=${batch.id} rows=${rows.length} inserted=${inserted} errors=${errors.length}`);
     res.json({ ok: true, received: rows.length, inserted, duplicates: good.size - inserted, errors: errors.slice(0, 50), errorCount: errors.length });
   });
 

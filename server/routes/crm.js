@@ -175,6 +175,11 @@ function crmRoutes() {
     const good = new Map();
     const errors = [];
     const uniqueAssignees = [...new Set(assignees)];
+    // Recorded as one import, so it can be undone from the call list.
+    const batch = await must(db.from('call_batches').insert({
+      created_by: req.user.username, source: 'CRM',
+      label: [`مواعيد ${up.date}`, department, surveyType].filter(Boolean).join(' · ').slice(0, 120)
+    }).select('id').single());
     // Employees take turns, each until her own number is reached (or evenly when no numbers were given).
     const left = new Map(plan.map(p => [p.userId, p.count]));
     let turn = 0;
@@ -202,7 +207,8 @@ function crmRoutes() {
           assigned_to: nextAssignee(),
           survey_type: surveyType,
           department,
-          target_date: targetDate
+          target_date: targetDate,
+          batch_id: batch.id
         };
         good.set(`${item.file_no}|${item.visit_at}`, item);
       } catch (e) {
@@ -215,7 +221,8 @@ function crmRoutes() {
       const out = await must(db.from('call_queue').upsert([...good.values()], { onConflict: 'file_no,visit_at', ignoreDuplicates: true }).select('id'));
       inserted = out.length;
     }
-    await audit(db, req.user.username, 'crm_build_list', `date=${up.date} pool=${pool.length} picked=${picked.length} inserted=${inserted} errors=${errors.length}`);
+    await must(db.from('call_batches').update({ total: inserted }).eq('id', batch.id));
+    await audit(db, req.user.username, 'crm_build_list', `batch=${batch.id} date=${up.date} pool=${pool.length} picked=${picked.length} inserted=${inserted} errors=${errors.length}`);
     const perAssignee = {};
     for (const it of good.values()) if (it.assigned_to) perAssignee[it.assigned_to] = (perAssignee[it.assigned_to] || 0) + 1;
     res.json({ ok: true, date: up.date, pool: pool.length, picked: picked.length, inserted, duplicates: good.size - inserted, perAssignee,

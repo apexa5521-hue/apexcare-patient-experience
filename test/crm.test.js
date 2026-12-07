@@ -296,3 +296,45 @@ test('targeted plan: each employee gets her own number of a department, earliest
   assert.deepEqual([rb.assignedToday, rb.closedToday, rb.target, rb.met, rb.departments], [2, 0, 2, false, ['تقويم']]);
   void tb;
 });
+
+test('undo: an import can lose its assignment or be deleted; surveyed visits stay; single visits can be removed', async () => {
+  const a = t.addUser({ username: 'u.undo', name: 'تجربة', role: 'staff' });
+  const ta = await t.login('u.undo');
+  const rows = Array.from({ length: 4 }, (_, i) => ['هند علي محمد السالم', 'Hind Ali Mohammed Alsalem', `90${i}`, `05540000${i}0`, '1012345678', 'صحيح', 'د.عادل الحربي', 'عيادات ايبكس كير | بريدة', '2026-09-01 10:00', 'روان', `2026-09-24 1${i}:00`, 'مكتمل']);
+  const up = (await upload(tok.qs, await xlsx(rows), '2026-09-24')).body;
+  const built = await t.call('POST', '/api/crm/build-list', { token: tok.qs, body: { token: up.token, picks: [{ crm: 'د.عادل الحربي', doctorId: adel.id }], plan: [{ userId: a.id, count: 4 }] } });
+  assert.equal(built.status, 200, JSON.stringify(built.body));
+  let list = (await t.call('GET', '/api/calls/batches', { token: tok.qs })).body.batches;
+  const b = list[0];
+  assert.deepEqual([b.source, b.total, b.open, b.assigned], ['CRM', 4, 4, 4]);
+  assert.equal((await t.call('GET', '/api/calls/batches', { token: ta })).status, 403, 'employees cannot undo');
+  assert.equal((await t.call('GET', '/api/calls/progress', { token: ta })).body.target, 4);
+
+  // cancel the assignment: back to anyone, no target any more
+  const un = await t.call('POST', `/api/calls/batches/${b.id}/unassign`, { token: tok.qs });
+  assert.equal(un.body.updated, 4);
+  assert.equal((await t.call('GET', '/api/calls/progress', { token: ta })).body.assigned, false);
+
+  // survey one, then delete the import: the surveyed one stays
+  const one = t.db._store.tables.call_queue.find(c => c.batch_id === b.id);
+  const sv = await t.call('POST', '/api/experiences', { token: ta, body: experience(adel.id, { fileNo: one.file_no, callId: one.id, branch: 'بريدة' }) });
+  assert.equal(sv.status, 201, JSON.stringify(sv.body));
+  assert.equal((await t.call('DELETE', `/api/calls/${one.id}`, { token: tok.qs })).status, 400, 'a surveyed visit is not deleted');
+  const del = await t.call('DELETE', `/api/calls/batches/${b.id}`, { token: tok.qs });
+  assert.deepEqual([del.body.deleted, del.body.kept], [3, 1]);
+  assert.equal(t.db._store.tables.call_queue.filter(c => c.batch_id === b.id).length, 1);
+  assert.ok(t.db._store.tables.experiences.some(e => e.id === sv.body.id), 'the experience stays in the log');
+
+  // an Excel/paste import is an import too; a single visit can be removed
+  const imp = await t.call('POST', '/api/calls/import', { token: tok.qs, body: { rows: [{ fileNo: 'UN-1', phone: '0551000099', visitDate: '2026-09-24', visitTime: '10:00' }] } });
+  assert.equal(imp.body.inserted, 1);
+  list = (await t.call('GET', '/api/calls/batches', { token: tok.qs })).body.batches;
+  assert.equal(list[0].source, 'استيراد');
+  const v = t.db._store.tables.call_queue.find(c => c.file_no === 'UN-1');
+  assert.equal((await t.call('DELETE', `/api/calls/${v.id}`, { token: ta })).status, 403);
+  assert.equal((await t.call('DELETE', `/api/calls/${v.id}`, { token: tok.qs })).status, 200);
+  assert.equal(t.db._store.tables.call_queue.some(c => c.file_no === 'UN-1'), false);
+  const delB = await t.call('DELETE', `/api/calls/batches/${list[0].id}`, { token: tok.qs });
+  assert.deepEqual([delB.body.deleted, delB.body.kept], [0, 0]);
+  assert.equal(t.db._store.tables.call_batches.some(x => x.id === list[0].id), false, 'an empty import is removed');
+});

@@ -127,7 +127,8 @@ create table if not exists call_queue (
   assigned_to uuid references app_users(id) on delete set null,  -- the employee who makes this call (null: anyone)
   survey_type text not null default 'اتصال',                     -- phone or in-person survey
   department text,                                               -- the targeted department
-  target_date date                                               -- the day it counts toward the employee's target
+  target_date date,                                              -- the day it counts toward the employee's target
+  batch_id uuid                                                  -- the import it came from (to undo an import)
 );
 alter table call_queue add column if not exists assigned_to uuid references app_users(id) on delete set null;
 create index if not exists call_queue_assigned_idx on call_queue(assigned_to);
@@ -140,6 +141,19 @@ alter table call_queue add constraint call_queue_survey_type_check check (survey
 alter table call_queue add column if not exists department text;
 alter table call_queue add column if not exists target_date date;
 create index if not exists call_queue_target_idx on call_queue(assigned_to, target_date);
+
+-- 015: each import of visits (CRM file or Excel/paste), so a whole import or its assignment can be undone.
+create table if not exists call_batches (
+  id uuid primary key default gen_random_uuid(),
+  created_at timestamptz not null default now(),
+  created_by text,
+  source text not null,          -- CRM | استيراد
+  label text,
+  total integer not null default 0
+);
+alter table call_batches enable row level security;
+alter table call_queue add column if not exists batch_id uuid references call_batches(id) on delete set null;
+create index if not exists call_queue_batch_idx on call_queue(batch_id);
 
 -- Google Business Profile reviews. Reviewer names are deliberately not stored.
 create table if not exists google_reviews (

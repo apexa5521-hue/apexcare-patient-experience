@@ -46,9 +46,14 @@ const SCHEMA = {
   },
   call_queue: {
     cols: ['id', 'created_at', 'visit_at', 'file_no', 'phone', 'doctor_id', 'doctor_name_raw', 'branch', 'status', 'attempts',
-      'last_attempt_at', 'experience_id', 'updated_by', 'assigned_to', 'survey_type', 'department', 'target_date'],
+      'last_attempt_at', 'experience_id', 'updated_by', 'assigned_to', 'survey_type', 'department', 'target_date', 'batch_id'],
     unique: [['file_no', 'visit_at']],
     defaults: () => ({ created_at: new Date().toISOString(), status: 'بانتظار الاتصال', attempts: 0, survey_type: 'اتصال' })
+  },
+  call_batches: {
+    cols: ['id', 'created_at', 'created_by', 'source', 'label', 'total'],
+    unique: [],
+    defaults: () => ({ created_at: new Date().toISOString(), total: 0 })
   },
   google_reviews: {
     cols: ['id', 'location', 'branch', 'rating', 'comment', 'created_at', 'updated_at', 'reply', 'replied_at', 'status', 'note',
@@ -113,6 +118,7 @@ class Query {
   insert(rows) { this.action = 'insert'; this.payload = [].concat(rows); return this; }
   upsert(rows, opts = {}) { this.action = 'upsert'; this.payload = [].concat(rows); this.upsertOpts = opts; return this; }
   update(patch) { this.action = 'update'; this.payload = patch; return this; }
+  delete() { this.action = 'delete'; return this; }
 
   _f(op, col, val) { this.filters.push({ op, col, val }); return this; }
   eq(c, v) { return this._f('eq', c, v); }
@@ -230,6 +236,11 @@ class Query {
         }
         rows.push(...created);
         return this.returning ? this._finish([...created, ...merged]) : { data: null, error: null, count: null };
+      }
+      if (this.action === 'delete') {
+        const hit = rows.filter(r => this._match(r));
+        this.store.tables[this.table] = rows.filter(r => !hit.includes(r));
+        return this.returning ? this._finish(hit) : { data: null, error: null, count: null };
       }
       if (this.action === 'update') {
         const bad = this._checkCols(this.payload);
