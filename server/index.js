@@ -89,7 +89,11 @@ function createApp({ db, config, http = fetch }) {
     },
     xFrameOptions: false   // superseded by frame-ancestors above (it cannot name another site)
   }));
-  app.use(express.json({ limit: '200kb' }));
+  // CRM uploads (masked sheets, see server/routes/crm.js) parse their own larger bodies.
+  const json = express.json({ limit: '200kb' });
+  app.use((req, res, next) => (req.path.startsWith('/api/crm/') ? next() : json(req, res, next)));
+  // The browser reads Excel files with this library, so patient names never reach the server.
+  app.get('/vendor/exceljs.min.js', (_req, res) => res.sendFile(require.resolve('exceljs/dist/exceljs.bare.min.js'), { maxAge: '7d' }));
   // Who-can-do-what may have been changed from the admin screen: re-read it every 30 seconds at most.
   app.use('/api', async (_req, _res, next) => { await refreshRolePerms(db); next(); });
 

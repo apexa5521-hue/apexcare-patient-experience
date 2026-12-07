@@ -26,7 +26,7 @@ const SCHEMA = {
   experiences: {
     cols: ['id', 'created_at', 'visit_at', 'visit_time_local', 'file_no', 'phone', 'doctor_id', 'branch', 'specialty', 'visit_type',
       'sentiment', 'category', 'severity', 'follow_up', 'booking_rating', 'reception_rating', 'plan_explained', 'doctor_rating',
-      'general_note', 'channel', 'created_by'],
+      'general_note', 'channel', 'created_by', 'saw_doctor'],
     generated: ['visit_time_local'],
     unique: [],
     defaults: () => ({ created_at: new Date().toISOString(), channel: 'حضوري' }),
@@ -46,9 +46,9 @@ const SCHEMA = {
   },
   call_queue: {
     cols: ['id', 'created_at', 'visit_at', 'file_no', 'phone', 'doctor_id', 'doctor_name_raw', 'branch', 'status', 'attempts',
-      'last_attempt_at', 'experience_id', 'updated_by', 'assigned_to'],
+      'last_attempt_at', 'experience_id', 'updated_by', 'assigned_to', 'survey_type', 'department', 'target_date'],
     unique: [['file_no', 'visit_at']],
-    defaults: () => ({ created_at: new Date().toISOString(), status: 'بانتظار الاتصال', attempts: 0 })
+    defaults: () => ({ created_at: new Date().toISOString(), status: 'بانتظار الاتصال', attempts: 0, survey_type: 'اتصال' })
   },
   google_reviews: {
     cols: ['id', 'location', 'branch', 'rating', 'comment', 'created_at', 'updated_at', 'reply', 'replied_at', 'status', 'note',

@@ -277,7 +277,54 @@ function sample(list, n, rand = Math.random) {
   return a.slice(0, n);
 }
 
+/*
+ * Patient names and ID numbers never leave the uploader's computer: the browser reads the Excel file,
+ * keeps only the mapped columns, and replaces names and IDs with masks that keep just what the file
+ * check needs. A name becomes one "•" per word (empty stays empty); an ID becomes "1000000000" when it
+ * passes the ID rule, "0" when it does not, "" when empty. The server refuses anything else in those
+ * columns, so a real name or ID can never be saved, even from an old page or a hand-made request.
+ */
+const MASKED = { nameAr: 'name', nameEn: 'name', idNumber: 'id' };
+const NAME_MASK = /^(•( •){0,7})?$/;
+const ID_MASKS = new Set(['', '0', '1000000000']);
+
+function maskValue(key, v) {
+  const t = norm(cellText(v));
+  if (MASKED[key] === 'name') return t ? Array(Math.min(8, t.split(' ').filter(Boolean).length)).fill('•').join(' ') : '';
+  if (MASKED[key] === 'id') return t ? (validId(t) ? '1000000000' : '0') : '';
+  return t.slice(0, 200);
+}
+
+/** The payload the browser sends for a workbook: the mapped columns only, names and IDs masked. */
+function payloadFromBook(book, map) {
+  const keys = Object.keys(FIELDS).filter(k => map[k] !== undefined);
+  return { headers: book.headers, keys, rows: book.rows.map(r => keys.map(k => maskValue(k, r[map[k]]))) };
+}
+
+/** Checks a browser payload and turns it into { book, map } for the analysis functions. */
+function bookFromPayload(body) {
+  const bad = () => new UserError('صيغة الملف المرسل غير صالحة. حدّث الصفحة وارفع الملف من جديد');
+  if (!body || typeof body !== 'object' || !Array.isArray(body.keys) || !Array.isArray(body.rows)) throw bad();
+  const keys = body.keys;
+  if (!keys.length || keys.length > Object.keys(FIELDS).length || keys.some(k => !FIELDS[k]) || new Set(keys).size !== keys.length) throw bad();
+  if (body.rows.length > MAX_ROWS) throw new UserError(`الملف كبير جداً: الحد ${MAX_ROWS} صف`);
+  const rows = [];
+  for (const r of body.rows) {
+    if (!Array.isArray(r) || r.length !== keys.length) throw bad();
+    const row = r.map(v => (v === null || v === undefined ? '' : String(v).slice(0, 200)));
+    keys.forEach((k, i) => {
+      if (MASKED[k] === 'name' && !NAME_MASK.test(row[i])) throw new UserError('الملف المرسل فيه أسماء مرضى. حدّث الصفحة وارفع الملف من جديد');
+      if (MASKED[k] === 'id' && !ID_MASKS.has(row[i])) throw new UserError('الملف المرسل فيه أرقام هوية. حدّث الصفحة وارفع الملف من جديد');
+    });
+    if (row.some(v => norm(v))) rows.push(row);
+  }
+  if (!rows.length) throw new UserError('لا توجد صفوف بعد صف العناوين');
+  const headers = Array.isArray(body.headers) ? body.headers.slice(0, 200).map(h => norm(String(h ?? '')).slice(0, 120)) : [];
+  return { book: { headers, rows }, map: Object.fromEntries(keys.map((k, i) => [k, i])) };
+}
+
 module.exports = {
+  maskValue, payloadFromBook, bookFromPayload,
   mergeBooks,
   FIELDS, DEFAULT_SETTINGS, SETTINGS_KEY, ERRORS, MAX_ROWS,
   mergeSettings, loadSettings, mapColumns, readWorkbook, cellText, splitDateTime,

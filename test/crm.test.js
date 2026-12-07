@@ -31,9 +31,17 @@ async function xlsx(rows = ROWS) {
 }
 
 let t, tok = {}, adel, skin;
-const upload = (token, buf, date = '2026-09-21') => fetch(`${t.base}/api/crm/upload?date=${date}`, {
-  method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/octet-stream', 'x-file-name': 'export.xlsx' }, body: buf
-}).then(async r => ({ status: r.status, body: await r.json() }));
+// What the page sends: it reads the sheet, asks the server which columns to keep, then masks names and IDs.
+async function payload(buf, fileName = 'export.xlsx') {
+  const book = await C.readWorkbook(buf);
+  const { map } = (await t.call('POST', '/api/crm/map', { token: tok.admin, body: { headers: book.headers } })).body;
+  return { fileName, ...C.payloadFromBook(book, map) };
+}
+const send = async (token, path, buf, fileName) => {
+  const r = await t.call('POST', path, { token, body: await payload(buf, fileName) });
+  return { status: r.status, body: r.body };
+};
+const upload = (token, buf, date = '2026-09-21') => send(token, `/api/crm/upload?date=${date}`, buf);
 
 test.before(async () => {
   t = await startApp();
@@ -74,7 +82,7 @@ test('upload: targets completed visits of the day, suggests doctors, saves quali
   assert.equal(r.body.rows, 6);
   assert.equal(r.body.targets, 4, 'completed on 2026-09-21 only (not «محجوز», not another day)');
   assert.deepEqual(r.body.groups.map(g => [g.crm, g.count, g.doctorId]), [['د.عادل الحربي', 2, adel.id], ['عيادة البشرة', 2, skin.id]]);
-  assert.equal(r.body.mapping.phone, 'رقم الهاتف');
+  assert.ok(r.body.mapping.phone, 'phone column found');
   assert.ok(r.body.quality.runId);
 
   const stored = JSON.stringify(t.db._store.tables);
@@ -186,9 +194,7 @@ test('assignment: the list is split between the chosen employees; each sees hers
 test('file-quality tab upload: quality only, no call list, open to quality roles', async () => {
   const buf = await xlsx();
   const before = t.db._store.tables.crm_quality_runs.length;
-  const forQ = (token) => fetch(`${t.base}/api/crm/upload?for=quality`, {
-    method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/octet-stream', 'x-file-name': 'q.xlsx' }, body: buf
-  }).then(async r => ({ status: r.status, body: await r.json() }));
+  const forQ = (token) => send(token, '/api/crm/upload?for=quality', buf, 'q.xlsx');
   const qs = await forQ(tok.qs);
   assert.equal(qs.status, 200, JSON.stringify(qs.body));
   assert.ok(qs.body.quality && qs.body.quality.runId);
@@ -206,9 +212,7 @@ test('file-quality tab upload: quality only, no call list, open to quality roles
 });
 
 test('file quality from several files: one report for the period, a file seen twice counted once', async () => {
-  const part = (token, buf, name, q = '') => fetch(`${t.base}/api/crm/quality/part${q}`, {
-    method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/octet-stream', 'x-file-name': encodeURIComponent(name) }, body: buf
-  }).then(async r => ({ status: r.status, body: await r.json() }));
+  const part = (token, buf, name, q = '') => send(token, `/api/crm/quality/part${q}`, buf, name);
   // file 1: rows 1-3; file 2: rows 3-6 (row 3 = file 1003 appears in both)
   const a = await part(tok.qs, await xlsx(ROWS.slice(0, 3)), 'سبتمبر-1.xlsx');
   assert.equal(a.status, 200, JSON.stringify(a.body));
@@ -231,4 +235,64 @@ test('file quality from several files: one report for the period, a file seen tw
   // the batch is used up
   assert.equal((await t.call('POST', '/api/crm/quality/finish', { token: tok.qs, body: { token: a.body.token } })).status, 400);
   assert.equal((await part(tok.staff, await xlsx(), 'x.xlsx')).status, 403);
+});
+
+test('names and ID numbers never reach the server: only masked columns are accepted', async () => {
+  const p = await payload(await xlsx());
+  // the page sends only the mapped columns; first/family name and ID become masks
+  const iAr = p.keys.indexOf('nameAr'), iId = p.keys.indexOf('idNumber');
+  assert.ok(iAr >= 0 && iId >= 0);
+  assert.ok(p.rows.every(r => /^(•( •){0,7})?$/.test(r[iAr])));
+  assert.ok(p.rows.every(r => ['', '0', '1000000000'].includes(r[iId])));
+  assert.equal(JSON.stringify(p).includes('سارة'), false);
+  assert.equal(JSON.stringify(p).includes('1012345678'), false);
+  // a request carrying a real name or ID is refused
+  const withName = JSON.parse(JSON.stringify(p)); withName.rows[0][iAr] = 'سارة محمد علي الحربي';
+  const r1 = await t.call('POST', '/api/crm/upload?for=quality', { token: tok.qs, body: withName });
+  assert.equal(r1.status, 400); assert.match(r1.body.error, /أسماء/);
+  const withId = JSON.parse(JSON.stringify(p)); withId.rows[0][iId] = '1012345678';
+  const r2 = await t.call('POST', '/api/crm/quality/part', { token: tok.qs, body: withId });
+  assert.equal(r2.status, 400); assert.match(r2.body.error, /هوية/);
+  // unknown columns are refused too
+  const extra = JSON.parse(JSON.stringify(p)); extra.keys.push('patientName'); extra.rows.forEach(r => r.push('x'));
+  assert.equal((await t.call('POST', '/api/crm/upload?for=quality', { token: tok.qs, body: extra })).status, 400);
+  assert.equal((await t.call('POST', '/api/crm/map', { token: tok.staff, body: { headers: ['a'] } })).status, 403);
+});
+
+test('targeted plan: each employee gets her own number of a department, earliest first; that is her target for the day', async () => {
+  const a = t.addUser({ username: 'u.nouf', name: 'نوف', role: 'staff' }), b = t.addUser({ username: 'u.reem', name: 'ريم', role: 'staff' });
+  const [ta, tb] = [await t.login('u.nouf'), await t.login('u.reem')];
+  const rows = Array.from({ length: 8 }, (_, i) => ['هند علي محمد السالم', 'Hind Ali Mohammed Alsalem', `40${i}`, `05530000${i}0`, '1012345678', 'صحيح', 'د.عادل الحربي', 'عيادات ايبكس كير | بريدة', '2026-09-01 10:00', 'روان', `2026-09-23 1${i}:00`, 'مكتمل']);
+  const up = (await upload(tok.qs, await xlsx(rows), '2026-09-23')).body;
+  const pick = [{ crm: 'د.عادل الحربي', doctorId: adel.id }];
+  assert.equal((await t.call('POST', '/api/crm/build-list', { token: tok.qs, body: { token: up.token, picks: pick, plan: [{ userId: a.id, count: 0 }] } })).status, 400, 'a plan needs numbers');
+  assert.equal((await t.call('POST', '/api/crm/build-list', { token: tok.qs, body: { token: up.token, picks: pick, plan: [{ userId: a.id, count: 1 }, { userId: a.id, count: 2 }] } })).status, 400, 'once each');
+  const r = await t.call('POST', '/api/crm/build-list', { token: tok.qs, body: {
+    token: up.token, picks: pick, plan: [{ userId: a.id, count: 3 }, { userId: b.id, count: 2 }], surveyType: 'حضوري', department: 'تقويم' } });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual([r.body.perAssignee[a.id], r.body.perAssignee[b.id]], [3, 2]);
+  const mine = t.db._store.tables.call_queue.filter(c => String(c.file_no).startsWith('40'));
+  assert.equal(mine.length, 5);
+  assert.deepEqual(mine.map(c => c.file_no).sort(), ['400', '401', '402', '403', '404'], 'targeted: the earliest appointments, not random');
+  assert.ok(mine.every(c => c.survey_type === 'حضوري' && c.department === 'تقويم' && c.target_date));
+
+  let p = (await t.call('GET', '/api/calls/progress', { token: ta })).body;
+  assert.deepEqual([p.assigned, p.target, p.done, p.met], [true, 3, 0, false]);
+  assert.deepEqual(p.departments, ['تقويم']); assert.deepEqual(p.surveyTypes, ['حضوري']);
+  const list = (await t.call('GET', '/api/calls', { token: ta })).body.rows.filter(x => String(x.fileNo).startsWith('40'));
+  assert.ok(list.every(x => x.surveyType === 'حضوري' && x.department === 'تقويم'));
+  // close them: one survey (recorded as in person), one refused, one wrong number
+  const [c1, c2, c3] = list;
+  const sv = await t.call('POST', '/api/experiences', { token: ta, body: experience(adel.id, { fileNo: c1.fileNo, callId: c1.id, branch: 'بريدة' }) });
+  assert.equal(sv.status, 201, JSON.stringify(sv.body));
+  assert.equal(t.db._store.tables.experiences.find(e => e.id === sv.body.id).channel, 'حضوري', 'the visit type decides the channel');
+  await t.call('PATCH', `/api/calls/${c2.id}`, { token: ta, body: { status: 'رفض' } });
+  await t.call('PATCH', `/api/calls/${c3.id}`, { token: ta, body: { status: 'رقم خاطئ' } });
+  p = (await t.call('GET', '/api/calls/progress', { token: ta })).body;
+  assert.deepEqual([p.target, p.done, p.met], [3, 3, true]);
+  const today = (await t.call('GET', '/api/kpis/today', { token: tok.qs })).body;
+  const ra = today.staff.find(x => x.id === a.id), rb = today.staff.find(x => x.id === b.id);
+  assert.deepEqual([ra.assignedToday, ra.closedToday, ra.target, ra.met], [3, 3, 3, true]);
+  assert.deepEqual([rb.assignedToday, rb.closedToday, rb.target, rb.met, rb.departments], [2, 0, 2, false, ['تقويم']]);
+  void tb;
 });

@@ -17,6 +17,7 @@ const { z } = require('zod');
 const LIST_LIMIT = 500;
 const IMPORT_MAX = 1000;
 const OPEN = ['بانتظار الاتصال', 'لم يرد'];
+const CLOSED = ['تم', 'رفض', 'رقم خاطئ'];
 
 const pad = (n) => String(n).padStart(2, '0');
 
@@ -77,7 +78,10 @@ function mapCall(c, { tz, doctorNames, userNames }) {
     lastAttemptAt: formatLocal(c.last_attempt_at, tz),
     experienceId: c.experience_id,
     assignedTo: c.assigned_to || null,
-    assignee: (c.assigned_to && userNames.get(c.assigned_to)) || ''
+    assignee: (c.assigned_to && userNames.get(c.assigned_to)) || '',
+    surveyType: c.survey_type || 'اتصال',
+    department: c.department || '',
+    targetDate: c.target_date || null
   };
 }
 
@@ -160,7 +164,16 @@ function callRoutes() {
         .gte('created_at', localToUtc(today, '00:00', config.tz).toISOString())
         .lt('created_at', localToUtc(addDays(today, 1), '00:00', config.tz).toISOString()))
     ]);
-    res.json({ ok: true, date: today, done, target: settings.dailyMinPerStaff, met: done >= settings.dailyMinPerStaff });
+    // Visits assigned to her for today are her target: closed = surveyed, refused or wrong number.
+    const assigned = await must(db.from('call_queue').select('status,survey_type,department')
+      .eq('assigned_to', req.user.id).eq('target_date', today));
+    if (assigned.length) {
+      const closed = assigned.filter(c => CLOSED.includes(c.status)).length;
+      const uniq = k => [...new Set(assigned.map(c => c[k]).filter(Boolean))];
+      return res.json({ ok: true, date: today, assigned: true, done: closed, target: assigned.length, met: closed >= assigned.length,
+        surveyed: done, departments: uniq('department'), surveyTypes: uniq('survey_type') });
+    }
+    res.json({ ok: true, date: today, assigned: false, done, target: settings.dailyMinPerStaff, met: done >= settings.dailyMinPerStaff });
   });
 
   // Give a visit to an employee (or back to anyone with userId null).

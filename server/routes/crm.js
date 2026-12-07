@@ -22,6 +22,8 @@ async function saveSetting(db, key, value) {
 
 function crmRoutes() {
   const r = express.Router();
+  // Uploads are JSON built by the page (the whole sheet, masked), so this router allows larger bodies.
+  r.use(express.json({ limit: '25mb' }));
   // Targeted visits kept between «رفع الملف» and «إنشاء القائمة», per upload, for 30 minutes. No names in them.
   const uploads = new Map();
   const sweep = () => { const now = Date.now(); for (const [k, v] of uploads) if (v.expires < now) uploads.delete(k); };
@@ -52,23 +54,32 @@ function crmRoutes() {
     res.json({ ok: true, settings });
   });
 
-  // Body: the .xlsx file itself. ?date=YYYY-MM-DD picks the visit day (default: yesterday, Riyadh time).
-  // ?for=quality (from the file-quality tab) checks file quality only and builds no call list,
-  // so it is open to whoever sees that tab; the call-list part needs importCalls.
+  // The browser reads the Excel file itself (names and IDs never leave the computer). It first sends
+  // the header row here to learn which columns to keep, then sends those columns only, masked.
   const uploadAllowed = (req, _res, next) => next(can(req.user, 'importCalls') || can(req.user, 'fileQuality')
     ? undefined : new UserError('لا تملك صلاحية لهذا الإجراء', 403));
-  r.post('/upload', uploadAllowed, express.raw({ type: () => true, limit: '15mb' }), async (req, res) => {
+  r.post('/map', uploadAllowed, async (req, res) => {
+    const headers = Array.isArray(req.body?.headers) ? req.body.headers.slice(0, 300).map(h => String(h ?? '').slice(0, 120)) : [];
+    if (!headers.some(h => h.trim())) throw new UserError('لا يوجد صف عناوين في الملف');
+    const settings = await loadSettings(req.ctx.db);
+    const H = headers.map(h => h.replace(/\s+/g, ' ').trim());
+    const map = C.mapColumns(H, settings.columns);
+    await saveSetting(req.ctx.db, HEADERS_KEY, H.filter(Boolean).slice(0, 200));
+    res.json({ ok: true, map });
+  });
+
+  // Body (JSON): { fileName, headers, keys, rows } as built by the page from the Excel file.
+  // ?date=YYYY-MM-DD picks the visit day (default: yesterday, Riyadh time).
+  // ?for=quality (from the file-quality tab) checks file quality only and builds no call list,
+  // so it is open to whoever sees that tab; the call-list part needs importCalls.
+  r.post('/upload', uploadAllowed, async (req, res) => {
     const { db, config } = req.ctx;
     const today = localParts(new Date(), config.tz).date;
     const date = DATE_RE.test(String(req.query.date || '')) ? String(req.query.date) : addDays(today, -1);
-    let fileName = String(req.get('x-file-name') || '');
-    try { fileName = decodeURIComponent(fileName); } catch { /* keep as sent */ }
-    fileName = fileName.slice(0, 120);
-    const book = await C.readWorkbook(req.body);
+    const fileName = String(req.body?.fileName || '').slice(0, 120);
+    const { book, map } = C.bookFromPayload(req.body);
     const settings = await loadSettings(db);
-    const map = C.mapColumns(book.headers, settings.columns);
-    const mapping = Object.fromEntries(Object.keys(C.FIELDS).map(k => [k, map[k] === undefined ? null : book.headers[map[k]]]));
-    await saveSetting(db, HEADERS_KEY, book.headers.filter(Boolean).slice(0, 200));
+    const mapping = Object.fromEntries(Object.keys(C.FIELDS).map(k => [k, map[k] === undefined ? null : C.FIELDS[k].label]));
 
     // 1) Call list: visits whose latest appointment was completed on `date`.
     const forCalls = can(req.user, 'importCalls') && req.query.for !== 'quality';
@@ -118,14 +129,29 @@ function crmRoutes() {
     if (!up || up.userId !== req.user.id) throw new UserError('انتهت صلاحية الملف المرفوع. ارفعه مرة أخرى', 410);
     const picks = Array.isArray(req.body?.picks) ? req.body.picks.filter(p => p && typeof p.crm === 'string').slice(0, 200) : [];
     if (!picks.length) throw new UserError('اختر طبيباً أو عيادة واحدة على الأقل');
-    const count = Number.isInteger(+req.body?.count) && +req.body.count > 0 ? Math.min(+req.body.count, 1000) : 40;
     const [doctors, users] = await Promise.all([must(db.from('doctors').select('id,branch')), must(db.from('app_users').select('id,role,active'))]);
     const known = new Map(doctors.map(d => [d.id, d]));
-    // The list is split evenly between the chosen employees (in turn), or left for anyone when none is chosen.
-    const assignees = (Array.isArray(req.body?.assignees) ? req.body.assignees : []).filter(id => typeof id === 'string' && UUID_RE.test(id));
+    // Who gets how many: `plan` [{ userId, count }] gives each employee her own number (her target for the day).
+    // Without a plan, `count` visits are split evenly between `assignees`, or left for anyone.
+    const plan = (Array.isArray(req.body?.plan) ? req.body.plan : [])
+      .map(p => ({ userId: String(p?.userId || ''), count: Math.trunc(Number(p?.count)) }))
+      .filter(p => UUID_RE.test(p.userId) && p.count > 0);
+    if (Array.isArray(req.body?.plan) && req.body.plan.length && !plan.length) throw new UserError('حدد عدد المرضى لموظفة واحدة على الأقل');
+    if (new Set(plan.map(p => p.userId)).size !== plan.length) throw new UserError('كل موظفة تُذكر مرة واحدة');
+    const assignees = plan.length ? plan.map(p => p.userId)
+      : (Array.isArray(req.body?.assignees) ? req.body.assignees : []).filter(id => typeof id === 'string' && UUID_RE.test(id));
     const callerIds = new Set(users.filter(u => u.active && can(u, 'calls')).map(u => u.id));
     const unknown = assignees.filter(id => !callerIds.has(id));
     if (unknown.length) throw new UserError('اختر موظفات لهن صلاحية قائمة الاتصال');
+    const planned = plan.reduce((a, p) => a + p.count, 0);
+    if (planned > 1000) throw new UserError('الحد 1000 مريض في القائمة الواحدة');
+    const count = planned || (Number.isInteger(+req.body?.count) && +req.body.count > 0 ? Math.min(+req.body.count, 1000) : 40);
+    // What the visits are for: a phone survey or an in-person one, and the department they target.
+    const surveyType = req.body?.surveyType === 'حضوري' ? 'حضوري' : 'اتصال';
+    const department = typeof req.body?.department === 'string' ? req.body.department.trim().slice(0, 60) || null : null;
+    // Targeted (default): earliest appointments first. Random: a random sample of the pool.
+    const ordered = req.body?.mode !== 'random';
+    const targetDate = localParts(new Date(), config.tz).date;
     const chosen = new Map();
     for (const p of picks) {
       const id = typeof p.doctorId === 'string' && UUID_RE.test(p.doctorId) && known.has(p.doctorId) ? p.doctorId : null;
@@ -143,11 +169,24 @@ function crmRoutes() {
     void mapChanged;
 
     const pool = up.targets.filter(t => chosen.has(t.doctor));
-    const picked = C.sample(pool, count);
+    const picked = ordered
+      ? pool.slice().sort((a, b) => `${a.visitDate} ${a.visitTime}`.localeCompare(`${b.visitDate} ${b.visitTime}`)).slice(0, count)
+      : C.sample(pool, count);
     const good = new Map();
     const errors = [];
     const uniqueAssignees = [...new Set(assignees)];
+    // Employees take turns, each until her own number is reached (or evenly when no numbers were given).
+    const left = new Map(plan.map(p => [p.userId, p.count]));
     let turn = 0;
+    const nextAssignee = () => {
+      if (!uniqueAssignees.length) return null;
+      if (!plan.length) return uniqueAssignees[turn++ % uniqueAssignees.length];
+      for (let k = 0; k < uniqueAssignees.length; k++) {
+        const id = uniqueAssignees[turn++ % uniqueAssignees.length];
+        if (left.get(id) > 0) { left.set(id, left.get(id) - 1); return id; }
+      }
+      return null;
+    };
     for (const t of picked) {
       try {
         const doctorId = chosen.get(t.doctor);
@@ -160,7 +199,10 @@ function crmRoutes() {
           branch: t.branch || (d && d.branch !== 'الكل' ? d.branch : null),
           visit_at: localToUtc(t.visitDate, t.visitTime, config.tz).toISOString(),
           updated_by: req.user.username,
-          assigned_to: uniqueAssignees.length ? uniqueAssignees[turn++ % uniqueAssignees.length] : null
+          assigned_to: nextAssignee(),
+          survey_type: surveyType,
+          department,
+          target_date: targetDate
         };
         good.set(`${item.file_no}|${item.visit_at}`, item);
       } catch (e) {
@@ -176,29 +218,25 @@ function crmRoutes() {
     await audit(db, req.user.username, 'crm_build_list', `date=${up.date} pool=${pool.length} picked=${picked.length} inserted=${inserted} errors=${errors.length}`);
     const perAssignee = {};
     for (const it of good.values()) if (it.assigned_to) perAssignee[it.assigned_to] = (perAssignee[it.assigned_to] || 0) + 1;
-    res.json({ ok: true, date: up.date, pool: pool.length, picked: picked.length, inserted, duplicates: good.size - inserted, perAssignee, errors: errors.slice(0, 50), errorCount: errors.length });
+    res.json({ ok: true, date: up.date, pool: pool.length, picked: picked.length, inserted, duplicates: good.size - inserted, perAssignee,
+      surveyType, department, targetDate, errors: errors.slice(0, 50), errorCount: errors.length });
   });
 
   // Several files for one period → one report. Each file is sent on its own to /quality/part (kept in
-  // memory under a token for 30 minutes, names and IDs included, never stored), then /quality/finish
+  // memory under a token for 30 minutes, already masked by the page), then /quality/finish
   // merges them, checks them and saves one report without names or IDs.
   const parts = new Map();
   const sweepParts = () => { const now = Date.now(); for (const [k, v] of parts) if (v.expires < now) parts.delete(k); };
   const QUALITY_KEYS = ['nameAr', 'nameEn', 'idNumber', 'birthDateOk', 'createdBy'];
   const MAX_FILES = 12;
 
-  r.post('/quality/part', uploadAllowed, express.raw({ type: () => true, limit: '15mb' }), async (req, res) => {
+  r.post('/quality/part', uploadAllowed, async (req, res) => {
     sweepParts();
-    let fileName = String(req.get('x-file-name') || '');
-    try { fileName = decodeURIComponent(fileName); } catch { /* keep as sent */ }
-    fileName = fileName.slice(0, 120);
-    const book = await C.readWorkbook(req.body);
-    const settings = await loadSettings(req.ctx.db);
-    const map = C.mapColumns(book.headers, settings.columns);
+    const fileName = String(req.body?.fileName || '').slice(0, 120);
+    const { book, map } = C.bookFromPayload(req.body);
     if (!QUALITY_KEYS.some(k => map[k] !== undefined)) {
       throw new UserError(`لم أجد في «${fileName || 'الملف'}» أعمدة الاسم أو الهوية أو تاريخ الميلاد أو من فتح الملف. حدّد أسماءها من الإدارة ← إعدادات ملف CRM.`);
     }
-    await saveSetting(req.ctx.db, HEADERS_KEY, book.headers.filter(Boolean).slice(0, 200));
     let token = String(req.query.token || '');
     let batch = parts.get(token);
     if (!batch || batch.userId !== req.user.id) {

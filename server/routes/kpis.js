@@ -27,17 +27,21 @@ function kpiRoutes() {
     if (scope) { exq = exq.eq('branch', scope); cq = cq.eq('branch', scope); }
     let aq = db.from('call_queue').select('id,assigned_to').in('status', ['بانتظار الاتصال', 'لم يرد']);
     if (scope) aq = aq.eq('branch', scope);
-    const [settings, users, experiences, calls, open] = await Promise.all([
+    // Visits assigned for this day (the employee's target when the list was built with numbers).
+    let tq = db.from('call_queue').select('id,assigned_to,status,department,survey_type').eq('target_date', date);
+    if (scope) tq = tq.eq('branch', scope);
+    const [settings, users, experiences, calls, open, planned] = await Promise.all([
       loadSettings(db),
       must(db.from('app_users').select('id,username,name,role,branch,active')),
       fetchAll(() => exq.order('created_at').order('id')),
       fetchAll(() => cq.order('id')),
-      fetchAll(() => aq.order('id'))
+      fetchAll(() => aq.order('id')),
+      fetchAll(() => tq.order('id'))
     ]);
     const target = settings.dailyMinPerStaff;
     const byUser = new Map();
     const entry = (u) => {
-      if (!byUser.has(u.id)) byUser.set(u.id, { id: u.id, username: u.username, name: u.name, branch: u.branch || '', done: 0, negative: 0, ratingSum: 0, ratingN: 0, noAnswer: 0, refused: 0, wrongNumber: 0, assignedOpen: 0 });
+      if (!byUser.has(u.id)) byUser.set(u.id, { id: u.id, username: u.username, name: u.name, branch: u.branch || '', done: 0, negative: 0, ratingSum: 0, ratingN: 0, noAnswer: 0, refused: 0, wrongNumber: 0, assignedOpen: 0, assignedToday: 0, closedToday: 0, departments: new Set() });
       return byUser.get(u.id);
     };
     // Everyone who makes survey calls is listed, even with nothing yet today.
@@ -56,12 +60,26 @@ function kpiRoutes() {
       if (c.status === 'لم يرد') x.noAnswer++; else if (c.status === 'رفض') x.refused++; else x.wrongNumber++;
     }
     for (const c of open) { const u = c.assigned_to && byId.get(c.assigned_to); if (u) entry(u).assignedOpen++; }
+    for (const c of planned) {
+      const u = c.assigned_to && byId.get(c.assigned_to); if (!u) continue;
+      const x = entry(u);
+      x.assignedToday++;
+      if (['تم', 'رفض', 'رقم خاطئ'].includes(c.status)) x.closedToday++;
+      if (c.department) x.departments.add(c.department);
+    }
     const unassignedOpen = open.filter(c => !c.assigned_to).length;
-    const staff = [...byUser.values()].map(x => ({
-      id: x.id, username: x.username, name: x.name, branch: x.branch, done: x.done, target, met: x.done >= target,
-      pct: Math.min(100, Math.round((x.done / target) * 100)), negative: x.negative, noAnswer: x.noAnswer, refused: x.refused, wrongNumber: x.wrongNumber, assignedOpen: x.assignedOpen,
-      avgDoctor: x.ratingN ? Math.round((x.ratingSum / x.ratingN) * 100) / 100 : null
-    })).sort((a, b) => b.done - a.done || a.name.localeCompare(b.name, 'ar'));
+    // With visits assigned for the day the target is that number, met when all are closed;
+    // otherwise it is the daily minimum of surveys.
+    const staff = [...byUser.values()].map(x => {
+      const own = x.assignedToday > 0;
+      const tgt = own ? x.assignedToday : target, got = own ? x.closedToday : x.done;
+      return {
+        id: x.id, username: x.username, name: x.name, branch: x.branch, done: x.done, target: tgt, met: got >= tgt,
+        pct: Math.min(100, Math.round((got / tgt) * 100)), negative: x.negative, noAnswer: x.noAnswer, refused: x.refused, wrongNumber: x.wrongNumber, assignedOpen: x.assignedOpen,
+        assignedToday: x.assignedToday, closedToday: x.closedToday, departments: [...x.departments],
+        avgDoctor: x.ratingN ? Math.round((x.ratingSum / x.ratingN) * 100) / 100 : null
+      };
+    }).sort((a, b) => b.done - a.done || a.name.localeCompare(b.name, 'ar'));
     const sum = k => staff.reduce((a, x) => a + x[k], 0);
     res.json({
       ok: true, date, target,

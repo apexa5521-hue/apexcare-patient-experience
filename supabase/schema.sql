@@ -43,11 +43,11 @@ create table if not exists experiences (
   visit_at timestamptz not null,
   -- Riyadh wall-clock time of the visit, used by the hour:minute filters.
   visit_time_local time generated always as ((visit_at at time zone 'Asia/Riyadh')::time) stored,
-  file_no text not null check (file_no ~ '^[A-Za-z0-9/-]{1,20}$'),
+  file_no text check (file_no ~ '^[A-Za-z0-9/-]{1,20}$'),      -- empty only for a patient self-survey
   phone text check (phone is null or phone ~ '^05[0-9]{8}$'),
-  doctor_id uuid not null references doctors(id),
+  doctor_id uuid references doctors(id),                        -- empty only for a patient self-survey
   branch text not null check (branch in ('بريدة','عنيزة')),
-  specialty text not null,
+  specialty text,
   visit_type text not null check (visit_type in ('كشف','إجراء','كشف وإجراء','متابعة')),
   sentiment text not null check (sentiment in ('إيجابية','سلبية','محايدة')),
   category text,
@@ -59,11 +59,22 @@ create table if not exists experiences (
   plan_explained   text check (plan_explained in ('نعم','جزئياً','لا','لا ينطبق')),
   doctor_rating    smallint check (doctor_rating between 1 and 5),
   general_note text check (char_length(general_note) <= 1000),
-  channel text not null default 'حضوري' check (channel in ('حضوري','اتصال')),  -- how the survey was taken
+  channel text not null default 'حضوري' check (channel in ('حضوري','اتصال','تقييم ذاتي')),  -- how the survey was taken
+  saw_doctor boolean,                                           -- self-survey: had the patient seen the doctor yet
   created_by uuid not null references app_users(id)
 );
 -- Added after the first release; harmless when the column already exists.
 alter table experiences add column if not exists channel text not null default 'حضوري' check (channel in ('حضوري','اتصال'));
+-- 014: patient self-survey on an iPad («تقييم ذاتي»): doctor, file number and doctor questions may be empty.
+alter table experiences drop constraint if exists experiences_channel_check;
+alter table experiences add constraint experiences_channel_check check (channel in ('حضوري','اتصال','تقييم ذاتي'));
+alter table experiences add column if not exists saw_doctor boolean;
+alter table experiences alter column file_no drop not null;
+alter table experiences alter column doctor_id drop not null;
+alter table experiences alter column specialty drop not null;
+alter table experiences drop constraint if exists experiences_self_check;
+alter table experiences add constraint experiences_self_check check (
+  channel = 'تقييم ذاتي' or (file_no is not null and doctor_id is not null and specialty is not null));
 create index if not exists experiences_visit_at_idx on experiences(visit_at);
 create index if not exists experiences_doctor_idx on experiences(doctor_id);
 create index if not exists experiences_created_by_idx on experiences(created_by);
@@ -113,12 +124,22 @@ create table if not exists call_queue (
   last_attempt_at timestamptz,
   experience_id uuid references experiences(id),
   updated_by text,
-  assigned_to uuid references app_users(id) on delete set null   -- the employee who makes this call (null: anyone)
+  assigned_to uuid references app_users(id) on delete set null,  -- the employee who makes this call (null: anyone)
+  survey_type text not null default 'اتصال',                     -- phone or in-person survey
+  department text,                                               -- the targeted department
+  target_date date                                               -- the day it counts toward the employee's target
 );
 alter table call_queue add column if not exists assigned_to uuid references app_users(id) on delete set null;
 create index if not exists call_queue_assigned_idx on call_queue(assigned_to);
 create index if not exists call_queue_status_idx on call_queue(status);
 create unique index if not exists call_queue_visit_uniq on call_queue(file_no, visit_at);
+-- 014: what each visit is for, and the day it counts toward the assigned employee's target.
+alter table call_queue add column if not exists survey_type text not null default 'اتصال';
+alter table call_queue drop constraint if exists call_queue_survey_type_check;
+alter table call_queue add constraint call_queue_survey_type_check check (survey_type in ('اتصال','حضوري'));
+alter table call_queue add column if not exists department text;
+alter table call_queue add column if not exists target_date date;
+create index if not exists call_queue_target_idx on call_queue(assigned_to, target_date);
 
 -- Google Business Profile reviews. Reviewer names are deliberately not stored.
 create table if not exists google_reviews (

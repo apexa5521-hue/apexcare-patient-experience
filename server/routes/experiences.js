@@ -84,7 +84,7 @@ function experienceRoutes() {
 
     let call = null;
     if (d.callId) {
-      call = await must(db.from('call_queue').select('id,status').eq('id', d.callId).maybeSingle());
+      call = await must(db.from('call_queue').select('id,status,survey_type').eq('id', d.callId).maybeSingle());
       if (!call) throw new UserError('سجل الاتصال غير موجود');
       if (call.status === 'تم') throw new UserError('هذا الاتصال سُجّل له تقييم من قبل');
     }
@@ -108,7 +108,7 @@ function experienceRoutes() {
       plan_explained: d.planExplained,
       doctor_rating: d.doctorRating,
       general_note: d.generalNote,
-      channel: call ? 'اتصال' : d.channel,
+      channel: call ? (call.survey_type === 'حضوري' ? 'حضوري' : 'اتصال') : d.channel,
       created_by: req.user.id
     }).select('id').single());
 
