@@ -4,7 +4,8 @@ const express = require('express');
 const { must, fetchAll } = require('../db');
 const { computeKpis, computeServiceRatings } = require('../kpis');
 const { QUESTIONS } = require('../ratings');
-const { localToUtc, addDays, localParts } = require('../time');
+const { localToUtc, addDays, localParts, formatLocal } = require('../time');
+const { isOnline } = require('../presence');
 const { loadSettings } = require('../crm');
 const { parseFilters } = require('../validate');
 const { branchScope, can } = require('../access');
@@ -32,7 +33,7 @@ function kpiRoutes() {
     if (scope) tq = tq.eq('branch', scope);
     const [settings, users, experiences, calls, open, planned] = await Promise.all([
       loadSettings(db),
-      must(db.from('app_users').select('id,username,name,role,branch,active')),
+      must(db.from('app_users').select('*')),
       fetchAll(() => exq.order('created_at').order('id')),
       fetchAll(() => cq.order('id')),
       fetchAll(() => aq.order('id')),
@@ -41,7 +42,7 @@ function kpiRoutes() {
     const target = settings.dailyMinPerStaff;
     const byUser = new Map();
     const entry = (u) => {
-      if (!byUser.has(u.id)) byUser.set(u.id, { id: u.id, username: u.username, name: u.name, branch: u.branch || '', done: 0, negative: 0, ratingSum: 0, ratingN: 0, noAnswer: 0, refused: 0, wrongNumber: 0, assignedOpen: 0, assignedToday: 0, closedToday: 0, departments: new Set() });
+      if (!byUser.has(u.id)) byUser.set(u.id, { id: u.id, username: u.username, name: u.name, branch: u.branch || '', lastSeenAt: u.last_seen_at || null, done: 0, negative: 0, ratingSum: 0, ratingN: 0, noAnswer: 0, refused: 0, wrongNumber: 0, assignedOpen: 0, assignedToday: 0, closedToday: 0, departments: new Set() });
       return byUser.get(u.id);
     };
     // Everyone who makes survey calls is listed, even with nothing yet today.
@@ -75,6 +76,7 @@ function kpiRoutes() {
       const tgt = own ? x.assignedToday : target, got = own ? x.closedToday : x.done;
       return {
         id: x.id, username: x.username, name: x.name, branch: x.branch, done: x.done, target: tgt, met: got >= tgt,
+        online: isOnline(x.lastSeenAt), lastSeen: formatLocal(x.lastSeenAt, config.tz),
         pct: Math.min(100, Math.round((got / tgt) * 100)), negative: x.negative, noAnswer: x.noAnswer, refused: x.refused, wrongNumber: x.wrongNumber, assignedOpen: x.assignedOpen,
         assignedToday: x.assignedToday, closedToday: x.closedToday, departments: [...x.departments],
         avgDoctor: x.ratingN ? Math.round((x.ratingSum / x.ratingN) * 100) / 100 : null

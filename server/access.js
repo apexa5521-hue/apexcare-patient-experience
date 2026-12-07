@@ -27,7 +27,10 @@ const QS = 'quality_specialist';
 const DEFAULT_PERMS = {
   record: NOT_EXEC,                                     // record experiences
   calls: NOT_EXEC,                                      // use the call list
-  importCalls: [...MANAGERS, QS],
+  // Bringing in data, exporting it and undoing imports: the operations manager, the quality manager and the admin.
+  importCalls: ['operations', 'quality', 'admin'],
+  exportData: ['operations', 'quality', 'admin'],
+  deleteData: ['operations', 'quality', 'admin'],
   addComplaint: NOT_EXEC,
   viewAllExperiences: [QS, 'branch_manager', 'operations', 'quality', 'executive', 'admin'],
   analytics: [QS, 'branch_manager', 'operations', 'quality', 'executive', 'admin'],
@@ -46,7 +49,9 @@ const DEFAULT_BRANCH_SCOPED = ['branch_manager', 'case_officer'];
 const PERM_LABELS = {
   record: ['تسجيل التجارب', 'تسجيل تجربة حضورية أو بالاتصال، وتعديل ما سجّله بنفسه'],
   calls: ['قائمة الاتصال', 'رؤية قائمة الاتصال وبدء التقييم بالاتصال'],
-  importCalls: ['استيراد قائمة الاتصال', 'لصق زيارات اليوم من Excel'],
+  importCalls: ['الاستيراد والإسناد', 'رفع ملف CRM، استيراد الزيارات، والإسناد والتارقت'],
+  exportData: ['التصدير', 'أزرار التصدير إلى Excel (CSV) في كل التبويبات'],
+  deleteData: ['الحذف والتراجع', 'حذف الاستيراد أو زيارة من القائمة، وإلغاء الإسناد'],
   addComplaint: ['إضافة شكوى', 'تسجيل شكوى يدوياً'],
   viewAllExperiences: ['رؤية كل التجارب', 'السجل كاملاً بدل تسجيلاته فقط'],
   analytics: ['المؤشرات وتقييم الطبيب', 'تبويبا مؤشرات الأداء وتقييم الطبيب'],

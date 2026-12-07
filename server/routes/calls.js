@@ -15,7 +15,7 @@ const {
 const { z } = require('zod');
 
 const LIST_LIMIT = 500;
-const IMPORT_MAX = 1000;
+const IMPORT_MAX = 5000;
 const OPEN = ['بانتظار الاتصال', 'لم يرد'];
 const CLOSED = ['تم', 'رفض', 'رقم خاطئ'];
 
@@ -196,7 +196,7 @@ function callRoutes() {
   });
 
   // Cancel the assignment of an import: its visits go back to anyone, with no daily target.
-  r.post('/batches/:id/unassign', requirePerm('importCalls'), async (req, res) => {
+  r.post('/batches/:id/unassign', requirePerm('deleteData'), async (req, res) => {
     const { db } = req.ctx;
     if (!UUID_RE.test(req.params.id)) throw new UserError('الاستيراد غير موجود', 404);
     const rows = await must(db.from('call_queue').update({ assigned_to: null, target_date: null, updated_by: req.user.username })
@@ -206,7 +206,7 @@ function callRoutes() {
   });
 
   // Delete an import: removes its visits that have no recorded experience.
-  r.delete('/batches/:id', requirePerm('importCalls'), async (req, res) => {
+  r.delete('/batches/:id', requirePerm('deleteData'), async (req, res) => {
     const { db } = req.ctx;
     if (!UUID_RE.test(req.params.id)) throw new UserError('الاستيراد غير موجود', 404);
     const batch = await must(db.from('call_batches').select('id').eq('id', req.params.id).maybeSingle());
@@ -221,7 +221,7 @@ function callRoutes() {
   });
 
   // Delete one visit from the list (not one already surveyed).
-  r.delete('/:id', requirePerm('importCalls'), async (req, res) => {
+  r.delete('/:id', requirePerm('deleteData'), async (req, res) => {
     const { db } = req.ctx;
     if (!UUID_RE.test(req.params.id)) throw new UserError('سجل الاتصال غير موجود', 404);
     const c = await must(db.from('call_queue').select('id,experience_id').eq('id', req.params.id).maybeSingle());
@@ -247,7 +247,7 @@ function callRoutes() {
     res.json({ ok: true });
   });
 
-  r.post('/import', requirePerm('importCalls'), async (req, res) => {
+  r.post('/import', requirePerm('importCalls'), express.json({ limit: '3mb' }), async (req, res) => {
     const { db, config } = req.ctx;
     const rows = Array.isArray(req.body?.rows) ? req.body.rows : null;
     if (!rows || !rows.length) throw new UserError('لا توجد صفوف للاستيراد');

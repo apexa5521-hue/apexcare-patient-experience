@@ -14,6 +14,7 @@ function frameAncestors(list) {
 }
 const { createSupabase, dbProblem } = require('./db');
 const { authenticate, requirePasswordChanged, LoginLimiter, Revocations } = require('./auth');
+const { touch } = require('./presence');
 const { requirePerm, refreshRolePerms } = require('./access');
 const { UserError } = require('./validate');
 const { UsedTickets, LinkCodes, readPublicKey } = require('./sso');
@@ -91,7 +92,7 @@ function createApp({ db, config, http = fetch }) {
   }));
   // CRM uploads (masked sheets, see server/routes/crm.js) parse their own larger bodies.
   const json = express.json({ limit: '200kb' });
-  app.use((req, res, next) => (req.path.startsWith('/api/crm/') ? next() : json(req, res, next)));
+  app.use((req, res, next) => (req.path.startsWith('/api/crm/') || req.path === '/api/calls/import' ? next() : json(req, res, next)));
   // The browser reads Excel files with this library, so patient names never reach the server.
   app.get('/vendor/exceljs.min.js', (_req, res) => res.sendFile(require.resolve('exceljs/dist/exceljs.bare.min.js'), { maxAge: '7d' }));
   // Who-can-do-what may have been changed from the admin screen: re-read it every 30 seconds at most.
@@ -106,7 +107,9 @@ function createApp({ db, config, http = fetch }) {
   app.use('/api/webhooks', webhookRoutes());
   app.use('/api/google', googleCallback());
 
-  const signedIn = [authenticate, requirePasswordChanged];
+  const signedIn = [authenticate, requirePasswordChanged, touch];
+  // The open page pings this so the user shows as online while the page is open.
+  app.get('/api/ping', signedIn, (_req, res) => res.json({ ok: true }));
   app.use('/api/lookups', signedIn, lookupRoutes());
   app.use('/api/experiences', signedIn, experienceRoutes());
   app.use('/api/complaints', signedIn, complaintRoutes());

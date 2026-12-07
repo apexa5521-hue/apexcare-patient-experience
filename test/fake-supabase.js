@@ -9,7 +9,7 @@ const { localParts } = require('../server/time');
 
 const SCHEMA = {
   app_users: {
-    cols: ['id', 'username', 'name', 'role', 'branch', 'password_hash', 'active', 'must_change', 'created_at', 'last_login'],
+    cols: ['id', 'username', 'name', 'role', 'branch', 'password_hash', 'active', 'must_change', 'created_at', 'last_login', 'last_seen_at'],
     unique: ['username'],
     defaults: () => ({ branch: null, active: true, must_change: true, created_at: new Date().toISOString(), last_login: null })
   },

@@ -14,7 +14,8 @@ create table if not exists app_users (
   active boolean not null default true,
   must_change boolean not null default true,
   created_at timestamptz not null default now(),
-  last_login timestamptz
+  last_login timestamptz,
+  last_seen_at timestamptz         -- last request from the user (online = within 3 minutes)
 );
 
 -- Roles (widened after the first release; re-runnable).
@@ -154,6 +155,8 @@ create table if not exists call_batches (
 alter table call_batches enable row level security;
 alter table call_queue add column if not exists batch_id uuid references call_batches(id) on delete set null;
 create index if not exists call_queue_batch_idx on call_queue(batch_id);
+-- 016: online status / last seen.
+alter table app_users add column if not exists last_seen_at timestamptz;
 
 -- Google Business Profile reviews. Reviewer names are deliberately not stored.
 create table if not exists google_reviews (

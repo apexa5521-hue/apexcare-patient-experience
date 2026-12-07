@@ -1310,7 +1310,25 @@ window.PE_DICT = {
 "حذف زيارة الملف": "Delete the visit of file",
 "من قائمة الاتصال؟": "from the call list?",
 "الاستيراد غير موجود": "The import was not found",
-"هذه الزيارة سُجّلت لها تجربة، فلا تُحذف من القائمة": "This visit has a recorded experience, so it is not deleted from the list"
+"هذه الزيارة سُجّلت لها تجربة، فلا تُحذف من القائمة": "This visit has a recorded experience, so it is not deleted from the list",
+"الاستيراد والإسناد": "Import and assignment",
+"رفع ملف CRM، استيراد الزيارات، والإسناد والتارقت": "CRM upload, visit import, assignment and targets",
+"التصدير": "Export",
+"أزرار التصدير إلى Excel (CSV) في كل التبويبات": "Export to Excel (CSV) buttons in every tab",
+"الحذف والتراجع": "Delete and undo",
+"حذف الاستيراد أو زيارة من القائمة، وإلغاء الإسناد": "Delete an import or a visit from the list, and cancel assignments",
+"لا تملك صلاحية التصدير": "You don't have permission to export",
+"هذا ملف مرضى مصدّر من CRM، وليس قائمة زيارات. ارفعه من": "This is a patient file exported from CRM, not a list of visits. Upload it from",
+"جودة الملفات ← «رفع ملف CRM وإسناد»": "File quality → «Upload CRM file and assign»",
+": هناك يختار المواعيد المكتملة ويوزّعها على الموظفات.": ": there it picks the completed appointments and assigns them to employees.",
+"هناك يختار المواعيد المكتملة ويوزّعها على الموظفات.": "there it picks the completed appointments and assigns them to employees.",
+"افتح رفع ملف CRM": "Open CRM upload",
+"متصل الآن": "Online now",
+"آخر ظهور": "Last seen",
+"لم يظهر بعد": "Not seen yet",
+"الظهور": "Presence",
+"دخول:": "Sign-in:",
+"دخول": "Sign-in"
 }
 ;
 

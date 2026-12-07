@@ -56,8 +56,7 @@ function crmRoutes() {
 
   // The browser reads the Excel file itself (names and IDs never leave the computer). It first sends
   // the header row here to learn which columns to keep, then sends those columns only, masked.
-  const uploadAllowed = (req, _res, next) => next(can(req.user, 'importCalls') || can(req.user, 'fileQuality')
-    ? undefined : new UserError('لا تملك صلاحية لهذا الإجراء', 403));
+  const uploadAllowed = requirePerm('importCalls');
   r.post('/map', uploadAllowed, async (req, res) => {
     const headers = Array.isArray(req.body?.headers) ? req.body.headers.slice(0, 300).map(h => String(h ?? '').slice(0, 120)) : [];
     if (!headers.some(h => h.trim())) throw new UserError('لا يوجد صف عناوين في الملف');

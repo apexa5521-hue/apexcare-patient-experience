@@ -8,6 +8,7 @@ const {
   normalizeRolePerms, applyRolePerms, currentRolePerms
 } = require('../access');
 const { formatLocal } = require('../time');
+const { isOnline } = require('../presence');
 const {
   UserError, UUID_RE, parse, userCreateSchema, userUpdateSchema, doctorSchema, categorySchema
 } = require('../validate');
@@ -24,7 +25,8 @@ function uniqueViolation(e, msg) {
 function userRow(u, tz) {
   return {
     id: u.id, username: u.username, name: u.name, role: u.role, roleLabel: ROLE_LABELS[u.role] || u.role, branch: u.branch,
-    active: u.active, mustChange: u.must_change, lastLogin: formatLocal(u.last_login, tz)
+    active: u.active, mustChange: u.must_change, lastLogin: formatLocal(u.last_login, tz),
+    lastSeen: formatLocal(u.last_seen_at, tz), online: isOnline(u.last_seen_at)
   };
 }
 

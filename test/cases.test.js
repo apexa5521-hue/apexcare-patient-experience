@@ -53,8 +53,8 @@ test('quality specialist: all branches, works and closes cases, sees analytics; 
   const me = (await t.call('GET', '/api/auth/me', { token: tok.qs })).body.user;
   assert.equal(me.roleLabel, 'أخصائية الجودة');
   assert.equal(me.scope, null);
-  for (const p of ['analytics', 'viewAllExperiences', 'viewCases', 'handleCases', 'fullPhones', 'importCalls', 'record']) assert.ok(me.perms.includes(p), p);
-  for (const p of ['manageSetup', 'assignCases', 'approveCases']) assert.ok(!me.perms.includes(p), p);
+  for (const p of ['analytics', 'viewAllExperiences', 'viewCases', 'handleCases', 'fullPhones', 'fileQuality', 'record']) assert.ok(me.perms.includes(p), p);
+  for (const p of ['manageSetup', 'assignCases', 'approveCases', 'importCalls', 'exportData', 'deleteData']) assert.ok(!me.perms.includes(p), p);
   assert.equal((await t.call('GET', '/api/admin/users', { token: tok.qs })).status, 403);
 
   const other = await t.call('POST', '/api/experiences', { token: tok.staffB, body: neg(docU.id, { fileNo: 'QS-1', branch: 'عنيزة' }) });
