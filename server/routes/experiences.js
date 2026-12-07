@@ -7,7 +7,7 @@ const { openCases, caseIdsFor, addEvent } = require('../cases');
 const { localToUtc } = require('../time');
 const { applyExperienceFilters, mapExperience } = require('../queries');
 const {
-  UserError, parse, parseFilters, normalizeFileNo, normalizePhone, experienceSchema
+  UserError, parse, parseFilters, normalizeFileNo, normalizePhone, experienceSchema, selfSurveySchema, SELF_CHANNEL
 } = require('../validate');
 
 const LIST_LIMIT = 500;
@@ -26,6 +26,8 @@ async function nameMaps(db, admin) {
 
 /** Who may change a recorded experience: the person who recorded it, or quality and managers. */
 function canEdit(user, e) {
+  // A patient's own answers are kept as given.
+  if (e.channel === SELF_CHANNEL) return false;
   return (can(user, 'record') && e.created_by === user.id) || can(user, 'editAnyExperience');
 }
 
@@ -126,6 +128,47 @@ function experienceRoutes() {
       }]);
     }
     await audit(db, req.user.username, 'add_experience', call ? `${row.id} (call ${call.id})` : row.id);
+    res.status(201).json({ ok: true, id: row.id });
+  });
+
+  // Patient self-survey (iPad). Recorded under the staff member who handed over the iPad.
+  r.post('/self', requirePerm('record'), async (req, res) => {
+    const { db, config } = req.ctx;
+    const d = parse(selfSurveySchema, req.body);
+    assertBranch(req.user, d.branch);
+    const fileNo = d.fileNo ? normalizeFileNo(d.fileNo) : null;
+    const phone = normalizePhone(d.phone);
+    const visitAt = localToUtc(d.visitDate, d.visitTime, config.tz);
+    if (visitAt.getTime() > Date.now() + FUTURE_GRACE_MS) throw new UserError('وقت الزيارة لا يمكن أن يكون في المستقبل');
+    let doctor = null;
+    if (d.doctorId) {
+      doctor = await must(db.from('doctors').select('*').eq('id', d.doctorId).maybeSingle());
+      if (!doctor || !doctor.active) throw new UserError('اختر الطبيب من القائمة');
+    }
+    let category = null;
+    const negative = d.sentiment === 'سلبية';
+    if (negative && d.category) {
+      const cat = await must(db.from('categories').select('*').eq('name', d.category).maybeSingle());
+      if (cat && cat.active && ['سلبية', 'الكل'].includes(cat.type)) category = cat.name;
+    }
+    const row = await must(db.from('experiences').insert({
+      visit_at: visitAt.toISOString(), file_no: fileNo, phone,
+      doctor_id: doctor ? doctor.id : null, branch: d.branch, specialty: doctor ? doctor.specialty : null,
+      visit_type: d.visitType, sentiment: d.sentiment, category,
+      // The patient does not judge severity: a negative self-survey opens a case at medium for staff to review.
+      severity: negative ? 'متوسطة' : null, follow_up: negative ? 'جديدة' : null,
+      booking_rating: d.bookingRating, reception_rating: d.receptionRating,
+      saw_doctor: d.sawDoctor,
+      plan_explained: d.sawDoctor ? d.planExplained : null, doctor_rating: d.sawDoctor ? d.doctorRating : null,
+      general_note: d.generalNote, channel: SELF_CHANNEL, created_by: req.user.id
+    }).select('id').single());
+    if (negative) {
+      await openCases(db, [{
+        source: 'تجربة سلبية', source_id: row.id, branch: d.branch, doctor_id: doctor ? doctor.id : null, file_no: fileNo, phone,
+        summary: ['تقييم ذاتي من المريض', category, d.generalNote].filter(Boolean).join(' — '), category, severity: 'متوسطة'
+      }]);
+    }
+    await audit(db, req.user.username, 'add_self_survey', row.id);
     res.status(201).json({ ok: true, id: row.id });
   });
 

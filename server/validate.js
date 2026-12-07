@@ -13,6 +13,8 @@ const CATEGORY_TYPES = ['سلبية', 'إيجابية', 'الكل'];
 const ROLES = ['staff', 'case_officer', 'quality_specialist', 'branch_manager', 'operations', 'quality', 'executive', 'admin'];
 const NOT_APPLICABLE = 'لا ينطبق';
 const CHANNELS = ['حضوري', 'اتصال'];
+// The patient rates on an iPad handed over by staff; listed in filters but never chosen in the staff form.
+const SELF_CHANNEL = 'تقييم ذاتي';
 const CALL_STATUSES = ['بانتظار الاتصال', 'لم يرد', 'رفض', 'رقم خاطئ', 'تم'];
 // Outcomes a caller can record without a survey; "تم" is set only by saving the survey.
 const CALL_OUTCOMES = ['لم يرد', 'رفض', 'رقم خاطئ', 'بانتظار الاتصال'];
@@ -104,6 +106,32 @@ const experienceSchema = z.object({
   }
 });
 
+// Patient self-survey on an iPad. Staff fill the visit (mobile, date, time, branch, optionally the file number
+// and doctor); the patient answers. A patient still waiting has not seen the doctor: no doctor questions then.
+const selfSurveySchema = z.object({
+  fileNo: z.preprocess(v => v || null, z.string().nullable()),
+  phone: z.any().optional(),
+  branch: oneOf(BRANCHES, 'الفرع'),
+  doctorId: z.preprocess(v => v || null, z.string().regex(UUID_RE, 'اختر الطبيب من القائمة').nullable()),
+  visitDate: z.string({ error: 'تاريخ الزيارة مطلوب' }).regex(DATE_RE, 'تاريخ الزيارة غير صالح'),
+  visitTime: z.string({ error: 'وقت الزيارة مطلوب' }).regex(TIME_RE, 'وقت الزيارة غير صالح'),
+  visitType: z.preprocess(v => v || 'كشف', oneOf(VISIT_TYPES, 'نوع الزيارة')),
+  bookingRating: rating('الحجز'),
+  receptionRating: rating('الاستقبال'),
+  sawDoctor: z.boolean({ error: 'أجب: هل دخلت على الطبيب؟' }),
+  planExplained: z.preprocess(v => v || null, z.string().nullable()),
+  doctorRating: z.preprocess(v => (v === '' || v === undefined ? null : v), z.coerce.number().int().min(1).max(5).nullable()),
+  sentiment: oneOf(SENTIMENTS, 'التجربة العامة'),
+  category: optText(80),
+  generalNote: optText(1000)
+}).superRefine((d, ctx) => {
+  if (d.sawDoctor) {
+    if (!['نعم', 'جزئياً', 'لا'].includes(d.planExplained)) ctx.addIssue({ code: 'custom', message: 'أجب: هل شُرحت لك الخطة العلاجية بوضوح؟' });
+    if (!d.doctorRating) ctx.addIssue({ code: 'custom', message: 'قيّم أداء الطبيب' });
+  }
+  if (!d.fileNo && !d.phone) ctx.addIssue({ code: 'custom', message: 'أدخل رقم الجوال أو رقم الملف' });
+});
+
 const complaintSchema = z.object({
   fileNo: z.string({ error: 'رقم الملف مطلوب' }),
   phone: z.any().optional(),
@@ -174,7 +202,7 @@ function parseFilters(q = {}) {
     const v = pick(k);
     if (v) { if (!TIME_RE.test(v)) throw new UserError('صيغة الوقت غير صالحة'); f[k] = v; }
   }
-  const lists = { branch: BRANCHES, sentiment: SENTIMENTS, visitType: VISIT_TYPES, status: STATUSES, channel: CHANNELS };
+  const lists = { branch: BRANCHES, sentiment: SENTIMENTS, visitType: VISIT_TYPES, status: STATUSES, channel: [...CHANNELS, SELF_CHANNEL] };
   for (const [k, list] of Object.entries(lists)) {
     const v = pick(k);
     if (v) { if (!list.includes(v)) throw new UserError('قيمة فلتر غير صالحة'); f[k] = v; }
@@ -188,8 +216,8 @@ function parseFilters(q = {}) {
 
 module.exports = {
   BRANCHES, SPECIALTIES, VISIT_TYPES, SENTIMENTS, SEVERITIES, STATUSES, PLAN_ANSWERS, CATEGORY_TYPES, ROLES, NOT_APPLICABLE,
-  CHANNELS, CALL_STATUSES, CALL_OUTCOMES,
+  CHANNELS, SELF_CHANNEL, CALL_STATUSES, CALL_OUTCOMES,
   UUID_RE, UserError, normalizePhone, tryPhone, normalizeFileNo, normalizeBranch, maskPhone, parse, parseFilters,
-  experienceSchema, complaintSchema, complaintUpdateSchema,
+  experienceSchema, selfSurveySchema, complaintSchema, complaintUpdateSchema,
   userCreateSchema, userUpdateSchema, doctorSchema, categorySchema, passwordChangeSchema
 };

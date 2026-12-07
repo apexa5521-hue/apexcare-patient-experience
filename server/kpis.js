@@ -102,11 +102,14 @@ function computeKpis({ experiences = [], complaints = [], doctors = [], tz = 'As
     }
     plan.add(e.plan_explained);
 
-    const d = docEntry(e.doctor_id);
-    d.total++; d[k]++;
-    if (k === 'neg' && e.severity === 'عالية') d.high++;
-    d.doctor.add(e.doctor_rating);
-    d.plan.add(e.plan_explained);
+    // A patient who rated before seeing the doctor (iPad self-survey) has no doctor.
+    if (e.doctor_id) {
+      const d = docEntry(e.doctor_id);
+      d.total++; d[k]++;
+      if (k === 'neg' && e.severity === 'عالية') d.high++;
+      d.doctor.add(e.doctor_rating);
+      d.plan.add(e.plan_explained);
+    }
 
     const b = branchEntry(e.branch);
     b.total++;
@@ -187,7 +190,7 @@ function computeKpis({ experiences = [], complaints = [], doctors = [], tz = 'As
     byMonth: sortedSeries(months),
     byYear: sortedSeries(years),
     heatmap: heat,
-    byChannel: ['حضوري', 'اتصال'].filter(c => channels.has(c)).map(channel => {
+    byChannel: ['حضوري', 'اتصال', 'تقييم ذاتي'].filter(c => channels.has(c)).map(channel => {
       const c = channels.get(channel);
       return { channel, total: c.total, sharePct: pct(c.total, total), negPct: pct(c.neg, c.total),
         avgBooking: c.booking.value, avgReception: c.reception.value, avgDoctor: c.doctor.value, planYesPct: c.plan.value };

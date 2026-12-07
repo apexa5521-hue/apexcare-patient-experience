@@ -354,3 +354,31 @@ test('only Google reviews from the last 30 days open a follow-up case', () => {
   assert.equal(isRecent('2025-01-01T00:00:00Z', now), false);
   assert.equal(isRecent(undefined, now), false);
 });
+
+test('patient self-survey on an iPad: no doctor questions while waiting; kept as given; opens a case when negative', async () => {
+  const base = { phone: '0551112233', branch: 'بريدة', visitDate: '2026-10-21', visitTime: '09:30', bookingRating: 4, receptionRating: 5, sentiment: 'إيجابية' };
+  // still waiting: no doctor, no plan / doctor answers needed
+  const w = await t.call('POST', '/api/experiences/self', { token: staffToken, body: { ...base, sawDoctor: false } });
+  assert.equal(w.status, 201, JSON.stringify(w.body));
+  const ew = t.db._store.tables.experiences.find(e => e.id === w.body.id);
+  assert.deepEqual([ew.channel, ew.saw_doctor, ew.doctor_id, ew.file_no, ew.plan_explained, ew.doctor_rating], ['تقييم ذاتي', false, null, null, null, null]);
+  // after the doctor: the doctor questions are required
+  assert.match((await t.call('POST', '/api/experiences/self', { token: staffToken, body: { ...base, sawDoctor: true } })).body.error, /الخطة|الطبيب/);
+  const s = await t.call('POST', '/api/experiences/self', { token: staffToken, body: { ...base, sawDoctor: true, doctorId: doc.id, planExplained: 'نعم', doctorRating: 5 } });
+  assert.equal(s.status, 201, JSON.stringify(s.body));
+  // a mobile or file number is needed to reach the patient
+  assert.match((await t.call('POST', '/api/experiences/self', { token: staffToken, body: { ...base, phone: '', sawDoctor: false } })).body.error, /الجوال/);
+  // negative: a case opens at medium severity for staff to review
+  const n = await t.call('POST', '/api/experiences/self', { token: staffToken, body: { ...base, sawDoctor: false, sentiment: 'سلبية', category: 'وقت الانتظار', generalNote: 'انتظرت طويلاً' } });
+  assert.equal(n.status, 201, JSON.stringify(n.body));
+  const en = t.db._store.tables.experiences.find(e => e.id === n.body.id);
+  assert.deepEqual([en.severity, en.category], ['متوسطة', 'وقت الانتظار']);
+  assert.ok(t.db._store.tables.cases.some(c => c.source_id === n.body.id));
+  // shows in the log, filterable, and cannot be edited
+  const log = (await t.call('GET', `/api/experiences?channel=${encodeURIComponent('تقييم ذاتي')}`, { token: adminToken })).body;
+  assert.ok(log.rows.length >= 3 && log.rows.every(r => r.channel === 'تقييم ذاتي' && r.canEdit === false));
+  assert.equal((await t.call('PATCH', `/api/experiences/${w.body.id}`, { token: adminToken, body: experience(doc.id) })).status, 403);
+  // KPIs keep working with experiences that have no doctor
+  const k = await t.call('GET', '/api/kpis', { token: adminToken });
+  assert.equal(k.status, 200);
+});

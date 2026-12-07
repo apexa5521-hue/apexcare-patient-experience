@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#eef9ff">
 <script nonce="__CSP_NONCE__">(function(){try{var t=localStorage.getItem('pe_theme');if(t!=='dark'&&t!=='light')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t;}catch(e){}})();</script>
-<script src="/i18n.js?v=1" nonce="__CSP_NONCE__"></script>
+<script src="/i18n.js?v=2" nonce="__CSP_NONCE__"></script>
 <title>PatieMed | Patient Experience & Satisfaction</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -791,6 +791,36 @@ body{background:#f2f9ff}
 #appView [data-pane] .btn:not(.ghost):not(.quiet):hover{background:#087fda}
 @media(max-width:720px){#appView nav.tabs{padding:6px 8px;gap:5px}#appView nav.tabs button{padding:8px 10px;gap:5px}#appView nav.tabs button::before{width:22px;height:22px;font-size:14px}#appView nav.tabs button[aria-selected=true]{box-shadow:inset 0 -3px #208df2}#appView .apex-page-hero h1{font-size:21px}}
 
+
+/* ---------- patient self-survey on an iPad ---------- */
+.kiosk{position:fixed;inset:0;z-index:200;background:linear-gradient(160deg,#f3fbff,#e6f4fd);overflow:auto;-webkit-overflow-scrolling:touch}
+html[data-theme=dark] .kiosk{background:var(--bg)}
+.k-top{display:flex;justify-content:space-between;align-items:center;padding:16px 22px}
+.k-lock{background:none;border:0;font-size:20px;opacity:.35;padding:10px;cursor:pointer;user-select:none;-webkit-user-select:none;touch-action:none}
+.k-body{max-width:760px;margin:0 auto;padding:0 18px 60px}
+.k-card{background:var(--surface);border-radius:24px;box-shadow:0 18px 50px rgba(30,111,163,.10);padding:clamp(20px,4vw,40px);margin-bottom:18px}
+.k-card h1{font-size:clamp(24px,3.4vw,32px);margin:0 0 6px;color:var(--ink)}
+.k-card .lead{color:var(--muted);margin:0 0 22px;font-size:16px}
+.k-q{padding:20px 0;border-top:1px solid var(--line-2)}
+.k-q:first-of-type{border-top:0}
+.k-q h2{font-size:clamp(19px,2.6vw,23px);margin:0 0 14px;color:var(--ink)}
+.k-stars{display:flex;gap:clamp(6px,2vw,16px);justify-content:center;direction:ltr}
+.k-stars button{font-size:clamp(40px,8vw,56px);line-height:1;background:none;border:0;color:#d8dee4;cursor:pointer;padding:4px;transition:transform .1s,color .1s}
+.k-stars button.on{color:#f5b301}
+.k-stars button:active{transform:scale(.9)}
+.k-opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.k-opts button{font:inherit;font-size:19px;font-weight:700;padding:18px 12px;border-radius:18px;border:2px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer;min-height:64px}
+.k-opts button.on{border-color:var(--brand);background:var(--brand-soft);color:var(--brand-ink)}
+.k-opts .face{display:block;font-size:40px;margin-bottom:4px}
+.k-chips{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+.k-chips button{font:inherit;font-size:16px;padding:10px 16px;border-radius:999px;border:2px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer}
+.k-chips button.on{border-color:var(--neg);background:var(--neg-soft)}
+.k-note{width:100%;min-height:110px;font:inherit;font-size:17px;border-radius:16px;border:2px solid var(--line);padding:14px;background:var(--surface);color:var(--ink)}
+.k-send{width:100%;font-size:21px!important;min-height:64px;border-radius:18px!important;margin-top:8px}
+.k-thanks{text-align:center;padding:60px 20px}
+.k-thanks .big{font-size:80px}
+.k-staff .field input,.k-staff .field select{min-height:48px;font-size:16px;width:100%;border:1px solid var(--line);border-radius:12px;padding:8px 12px;background:var(--surface);color:var(--ink);font-family:inherit}.k-staff .field input:focus,.k-staff .field select:focus{outline:2px solid var(--focus);outline-offset:1px}
+.k-err{color:var(--danger);font-weight:600;margin-top:10px;min-height:1.4em}
 /* ---------- night mode ---------- */
 .theme-btn{min-width:38px;font-size:15px;line-height:1}
 .login-theme{position:fixed;top:14px;inset-inline-start:14px;z-index:40}
@@ -940,7 +970,8 @@ html[data-theme=dark] #caseView button[aria-pressed=true],html[data-theme=dark] 
     <!-- Record experience -->
     <section data-pane="add" role="tabpanel">
       <div class="form-shell">
-        <div class="section-head"><div><h2>تسجيل تجربة مريض</h2><p class="muted small">الحقول المعلّمة بـ <span class="req">*</span> إلزامية. لا تكتب اسم المريض في أي حقل.</p></div></div>
+        <div class="section-head"><div><h2>تسجيل تجربة مريض</h2><p class="muted small">الحقول المعلّمة بـ <span class="req">*</span> إلزامية. لا تكتب اسم المريض في أي حقل.</p></div>
+          <button class="btn ghost" type="button" id="kioskOpen" data-perm="record">📱 وضع المريض (آيباد)</button></div>
         <form id="exForm" class="card pad" novalidate>
           <input type="hidden" name="callId" id="exCallId">
           <div id="callBanner" class="call-banner hidden" role="status"></div>
@@ -1127,6 +1158,11 @@ html[data-theme=dark] #caseView button[aria-pressed=true],html[data-theme=dark] 
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="tip" role="tooltip"></div>
 
+<section id="kiosk" class="kiosk hidden" aria-label="وضع المريض">
+  <div class="k-top"><span class="pm-logo"><span class="pm-symbol" aria-hidden="true">P</span><span class="pm-logo-word"><b><em>Patie</em>Med</b></span></span>
+    <button type="button" class="k-lock" id="kLock" title="اضغط مطولاً للرجوع لشاشة الموظفة" aria-label="رجوع لشاشة الموظفة">🔒</button></div>
+  <div class="k-body" id="kBody"></div>
+</section>
 <script nonce="__CSP_NONCE__">
 'use strict';
 const TZ = 'Asia/Riyadh';
@@ -1758,6 +1794,117 @@ const wave = (() => {
   sync();
   return { draw: () => { if (!view.classList.contains('hidden')) draw(); } };
 })();
+
+/* ---------- patient self-survey on an iPad ----------
+   Staff fill the visit, then hand the iPad over. The patient answers big, simple questions; a patient still
+   waiting (has not seen the doctor) is not asked about the doctor. After sending, a thank-you screen, then
+   back to the staff screen. A long press on the lock returns to the staff screen without saving. */
+const K = { visit: null, a: {} };
+function kioskStaff() {
+  const v = K.visit || { branch: S.user.branch || '', ...(() => { const n = riyadhNow(); return { visitDate: n.date, visitTime: n.time }; })() };
+  const docs = doctorsFor(v.branch || '');
+  $('#kBody').innerHTML = `<form class="k-card k-staff" id="kStaff" novalidate>
+      <h1>بيانات الزيارة</h1><p class="lead">تعبئها الموظفة، ثم يُسلَّم الجهاز للمريض ليقيّم بنفسه. لا تكتب اسم المريض.</p>
+      <div class="grid g2">
+        <div class="field"><label for="kPhone">رقم الجوال</label><input id="kPhone" inputmode="tel" dir="ltr" placeholder="05XXXXXXXX" value="${esc(v.phone || '')}"></div>
+        <div class="field"><label for="kFile">رقم الملف (اختياري)</label><input id="kFile" dir="ltr" value="${esc(v.fileNo || '')}"></div>
+        <div class="field"><label for="kBranch">الفرع <span class="req">*</span></label><select id="kBranch">${opt(S.lk.branches, 'اختر الفرع', v.branch)}</select></div>
+        <div class="field"><label for="kDoctor">الطبيب أو العيادة (اختياري)</label><select id="kDoctor"><option value="">— غير محدد —</option>${docs.map(d => `<option value="${esc(d.id)}" ${d.id === v.doctorId ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select></div>
+        <div class="field"><label for="kDate">تاريخ الزيارة <span class="req">*</span></label><input type="date" id="kDate" value="${esc(v.visitDate)}" max="${riyadhNow().date}"></div>
+        <div class="field"><label for="kTime">الوقت <span class="req">*</span></label><input type="time" id="kTime" value="${esc(v.visitTime)}"></div>
+        <div class="field"><label for="kType">نوع الزيارة</label><select id="kType">${S.lk.visitTypes.map(t => `<option ${t === (v.visitType || 'كشف') ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
+      </div>
+      <div class="k-err" id="kErr"></div>
+      <div class="actions"><button class="btn k-send" type="submit">سلّم الجهاز للمريض ←</button></div>
+      <p style="text-align:center;margin-top:14px"><button type="button" class="btn ghost sm" id="kExit">إنهاء وضع المريض</button></p>
+    </form>`;
+  $('#kBranch').onchange = () => { K.visit = { ...readStaff(), doctorId: '' }; kioskStaff(); };
+  $('#kExit').onclick = kioskClose;
+  $('#kStaff').onsubmit = e => {
+    e.preventDefault();
+    const v2 = readStaff();
+    const err = !v2.branch ? 'اختر الفرع' : !v2.phone && !v2.fileNo ? 'أدخل رقم الجوال أو رقم الملف' : !v2.visitDate || !v2.visitTime ? 'أدخل تاريخ ووقت الزيارة' : '';
+    if (err) { $('#kErr').textContent = err; return; }
+    K.visit = v2; K.a = {};
+    kioskPatient();
+  };
+}
+function readStaff() {
+  return { phone: $('#kPhone').value.trim(), fileNo: $('#kFile').value.trim(), branch: $('#kBranch').value, doctorId: $('#kDoctor').value,
+    visitDate: $('#kDate').value, visitTime: $('#kTime').value, visitType: $('#kType').value };
+}
+function kStars(key) {
+  return `<div class="k-stars" role="radiogroup">${[1, 2, 3, 4, 5].map(n => `<button type="button" data-star="${key}" data-v="${n}" class="${K.a[key] >= n ? 'on' : ''}" aria-label="${n} من 5">★</button>`).join('')}</div>`;
+}
+function kOpts(key, list) {
+  return `<div class="k-opts">${list.map(([v, label, face]) => `<button type="button" data-opt="${key}" data-v="${esc(String(v))}" class="${String(K.a[key]) === String(v) ? 'on' : ''}">${face ? `<span class="face">${face}</span>` : ''}${esc(label)}</button>`).join('')}</div>`;
+}
+function kioskPatient() {
+  const a = K.a;
+  const negCats = (S.lk.categories || []).filter(c => c.type === 'سلبية' || c.type === 'الكل').map(c => c.name);
+  $('#kBody').innerHTML = `<div class="k-card">
+      <h1>نسعد برأيك 🌟</h1><p class="lead">قيّم زيارتك اليوم. إجابتك تساعدنا نخدمك أفضل.</p>
+      <div class="k-q"><h2>كيف كانت تجربة حجز الموعد؟</h2>${kStars('bookingRating')}</div>
+      <div class="k-q"><h2>كيف كان الاستقبال؟</h2>${kStars('receptionRating')}</div>
+      <div class="k-q"><h2>هل دخلت على الطبيب؟</h2>${kOpts('sawDoctor', [[true, 'نعم، دخلت'], [false, 'لا، ما زلت أنتظر']])}</div>
+      ${a.sawDoctor === true ? `<div class="k-q"><h2>هل شُرحت لك الخطة العلاجية بوضوح؟</h2>${kOpts('planExplained', [['نعم', 'نعم'], ['جزئياً', 'جزئياً'], ['لا', 'لا']])}</div>
+      <div class="k-q"><h2>كيف كان أداء الطبيب معك؟</h2>${kStars('doctorRating')}</div>` : ''}
+      <div class="k-q"><h2>تجربتك بشكل عام</h2>${kOpts('sentiment', [['إيجابية', 'راضٍ', '😊'], ['محايدة', 'عادية', '😐'], ['سلبية', 'غير راضٍ', '😞']])}
+        ${a.sentiment === 'سلبية' && negCats.length ? `<p class="muted" style="margin:16px 0 0">ما الذي لم يعجبك؟ (اختياري)</p><div class="k-chips">${negCats.map(c => `<button type="button" data-cat="${esc(c)}" class="${a.category === c ? 'on' : ''}">${esc(c)}</button>`).join('')}</div>` : ''}</div>
+      <div class="k-q"><h2>هل لديك ملاحظة؟ (اختياري)</h2><textarea class="k-note" id="kNote" maxlength="1000" placeholder="اكتب ملاحظتك هنا">${esc(a.generalNote || '')}</textarea></div>
+      <div class="k-err" id="kErr"></div>
+      <button class="btn k-send" type="button" id="kSend">إرسال التقييم</button>
+    </div>`;
+  const keepNote = () => { a.generalNote = $('#kNote').value; };
+  $$('#kBody [data-star]').forEach(b => b.onclick = () => { keepNote(); a[b.dataset.star] = +b.dataset.v; kioskPatient(); });
+  $$('#kBody [data-opt]').forEach(b => b.onclick = () => {
+    keepNote();
+    const k = b.dataset.opt, v = b.dataset.v;
+    a[k] = k === 'sawDoctor' ? v === 'true' : v;
+    if (k === 'sawDoctor' && !a.sawDoctor) { delete a.planExplained; delete a.doctorRating; }
+    if (k === 'sentiment' && v !== 'سلبية') delete a.category;
+    kioskPatient();
+  });
+  $$('#kBody [data-cat]').forEach(b => b.onclick = () => { keepNote(); a.category = a.category === b.dataset.cat ? undefined : b.dataset.cat; kioskPatient(); });
+  $('#kSend').onclick = () => busy($('#kSend'), async () => {
+    keepNote();
+    const miss = !a.bookingRating ? 'قيّم تجربة الحجز' : !a.receptionRating ? 'قيّم الاستقبال' : a.sawDoctor === undefined ? 'أجب: هل دخلت على الطبيب؟'
+      : a.sawDoctor && !a.planExplained ? 'أجب عن سؤال الخطة العلاجية' : a.sawDoctor && !a.doctorRating ? 'قيّم أداء الطبيب' : !a.sentiment ? 'اختر تجربتك بشكل عام' : '';
+    if (miss) { $('#kErr').textContent = miss; $('#kErr').scrollIntoView({ block: 'center' }); return; }
+    await api('POST', '/experiences/self', { ...K.visit, ...a, generalNote: (a.generalNote || '').trim() });
+    kioskThanks();
+  });
+}
+function kioskThanks() {
+  $('#kBody').innerHTML = `<div class="k-card k-thanks"><div class="big">💙</div><h1>شكراً لك!</h1><p class="lead">وصل تقييمك. نتمنى لك دوام الصحة.<br>فضلاً أعد الجهاز للموظفة.</p>
+    <button class="btn k-send" type="button" id="kNext">تقييم مريض جديد</button></div>`;
+  const keep = { branch: K.visit.branch };
+  $('#kNext').onclick = () => { K.visit = { ...keep, ...(() => { const n = riyadhNow(); return { visitDate: n.date, visitTime: n.time }; })() }; kioskStaff(); };
+  loadMyProgress(true);
+}
+function kioskOpen() {
+  K.visit = null; K.a = {};
+  $('#kiosk').classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+  kioskStaff();
+  try { if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {}); } catch { /* not allowed */ }
+}
+function kioskClose() {
+  $('#kiosk').classList.add('hidden');
+  document.body.style.overflow = '';
+  try { if (document.fullscreenElement) document.exitFullscreen(); } catch { /* ignore */ }
+  if (!$('[data-pane=log]').classList.contains('hidden')) loadLog();
+}
+$('#kioskOpen').onclick = kioskOpen;
+// Long press (1.5 s) on the lock: back to the staff screen, nothing saved.
+(() => {
+  let timer = null;
+  const start = e => { e.preventDefault(); timer = setTimeout(() => { if (K.visit) kioskStaff(); }, 1500); };
+  const stop = () => clearTimeout(timer);
+  const l = $('#kLock');
+  l.addEventListener('pointerdown', start); ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => l.addEventListener(ev, stop));
+  l.addEventListener('contextmenu', e => e.preventDefault());
+})();
 /* ---------- language: Arabic / English (public/i18n.js translates the page) ---------- */
 $$('[data-lang-toggle]').forEach(b => {
   const en = window.PE_LANG === 'en';
@@ -2059,7 +2206,7 @@ function filterForm(sel, fields, onApply) {
     doctorId: `<div class="field"><label>الطبيب / العيادة</label><select data-k="doctorId">${opt(docs, 'الكل')}</select></div>`,
     sentiment: `<div class="field"><label>التجربة</label><select data-k="sentiment">${opt(S.lk.sentiments, 'الكل')}</select></div>`,
     visitType: `<div class="field"><label>نوع الزيارة</label><select data-k="visitType">${opt(S.lk.visitTypes, 'الكل')}</select></div>`,
-    channel: `<div class="field"><label>طريقة التقييم</label><select data-k="channel">${opt(S.lk.channels, 'الكل')}</select></div>`,
+    channel: `<div class="field"><label>طريقة التقييم</label><select data-k="channel">${opt(S.lk.allChannels || S.lk.channels, 'الكل')}</select></div>`,
     assignee: `<div class="field"><label>الموظفة</label><select data-k="assignee"><option value="">الكل</option><option value="none">غير مسندة</option></select></div>`,
     callStatus: `<div class="field"><label>الحالة</label><select data-k="status"><option value="open">المفتوحة (بانتظار + لم يرد)</option>${opt(S.lk.callStatuses)}</select></div>`,
     rating: `<div class="field"><label>النجوم</label><select data-k="rating">${opt([5, 4, 3, 2, 1].map(n => [String(n), `${n} ★`]), 'الكل')}</select></div>`,
