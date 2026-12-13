@@ -41,7 +41,8 @@ const send = async (token, path, buf, fileName) => {
   const r = await t.call('POST', path, { token, body: await payload(buf, fileName) });
   return { status: r.status, body: r.body };
 };
-const upload = (token, buf, date = '2026-09-21') => send(token, `/api/crm/upload?date=${date}`, buf);
+// These tests use the «completed appointments of one day» option; the default (every file) has its own test.
+const upload = (token, buf, date = '2026-09-21') => send(token, `/api/crm/upload?date=${date}&completed=1`, buf);
 
 test.before(async () => {
   t = await startApp();
@@ -185,7 +186,8 @@ test('assignment: the list is split between the chosen employees; each sees hers
   assert.equal(s.listSize, 6, 'the last count becomes the default');
   const next = (await upload(tok.quality, await xlsx(rows), '2026-09-22')).body;
   assert.deepEqual(next.lastAssignees, [a.id, b.id]);
-  assert.equal(next.groups.find(g => g.crm === 'د.عادل الحربي').picked, true, 'ticked again on the next upload');
+  assert.equal(next.alreadyInList, 6, 'files already in the call list are not offered again');
+  assert.equal(next.targets, 0);
 
   const today = (await t.call('GET', '/api/kpis/today', { token: tok.quality })).body;
   assert.equal(today.staff.find(x => x.id === b.id).assignedOpen, 4);
@@ -347,4 +349,37 @@ test('only the operations manager, quality manager and admin import, export and 
   assert.equal((await t.call('GET', '/api/crm/quality/runs', { token: tok.qs })).status, 200, 'she still sees the reports');
   const me = (await t.call('GET', '/api/auth/me', { token: tok.quality })).body.user;
   for (const k of ['importCalls', 'exportData', 'deleteData']) assert.ok(me.perms.includes(k), k);
+});
+
+test('call list upload (default): every file once, none already in the list, phone optional, no quality report', async () => {
+  const a = t.addUser({ username: 'u.simple', name: 'بسيطة', role: 'staff' }), b = t.addUser({ username: 'u.simple2', name: 'بسيطة٢', role: 'staff' });
+  const runsBefore = t.db._store.tables.crm_quality_runs.length;
+  // 12 rows, file 5001 twice, some without a mobile, no completed filter
+  const rows = Array.from({ length: 12 }, (_, i) => ['هند علي محمد السالم', 'Hind Ali Mohammed Alsalem', `50${String(Math.min(i, 10)).padStart(2, '0')}`,
+    i % 3 ? `05560000${String(i).padStart(2, '0')}` : '', '1012345678', 'صحيح', 'د.عادل الحربي', 'عيادات ايبكس كير | بريدة', '2026-09-01 10:00', 'روان', '', 'محجوز']);
+  const r = await send(tok.quality, '/api/crm/upload?for=calls', await xlsx(rows));
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.targets, 11, 'eleven distinct file numbers');
+  assert.equal(r.body.quality, null, 'no quality report from the call list');
+  assert.equal(t.db._store.tables.crm_quality_runs.length, runsBefore);
+  // 4 each, no doctor choice needed
+  const built = await t.call('POST', '/api/crm/build-list', { token: tok.quality, body: { token: r.body.token, plan: [{ userId: a.id, count: 4 }, { userId: b.id, count: 4 }] } });
+  assert.equal(built.status, 200, JSON.stringify(built.body));
+  assert.equal(built.body.inserted, 8);
+  const mine = t.db._store.tables.call_queue.filter(c => /^50\d\d$/.test(c.file_no));
+  assert.equal(new Set(mine.map(c => c.file_no)).size, 8, 'no file twice');
+  assert.ok(mine.some(c => c.phone === null), 'a file without a mobile is kept: staff look it up in CRM');
+  // uploading the same sheet again offers only the 3 not yet in the list
+  const again = await send(tok.quality, '/api/crm/upload?for=calls', await xlsx(rows));
+  assert.deepEqual([again.body.targets, again.body.alreadyInList], [3, 8]);
+  // outcomes: «مغلق» is accepted; every outcome counts toward the target, «تم» is answered
+  const ta = await t.login('u.simple');
+  const list = (await t.call('GET', '/api/calls', { token: ta })).body.rows.filter(x => /^50\d\d$/.test(x.fileNo));
+  assert.equal(list.length, 4);
+  await t.call('PATCH', `/api/calls/${list[0].id}`, { token: ta, body: { status: 'مغلق' } });
+  await t.call('PATCH', `/api/calls/${list[1].id}`, { token: ta, body: { status: 'لم يرد' } });
+  const sv = await t.call('POST', '/api/experiences', { token: ta, body: experience(adel.id, { fileNo: list[2].fileNo, phone: '', callId: list[2].id, branch: 'بريدة' }) });
+  assert.equal(sv.status, 201, JSON.stringify(sv.body));
+  const p = (await t.call('GET', '/api/calls/progress', { token: ta })).body;
+  assert.deepEqual([p.target, p.done, p.answered, p.noAnswer, p.met], [4, 3, 1, 2, false]);
 });

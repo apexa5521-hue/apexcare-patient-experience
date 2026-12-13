@@ -8,7 +8,10 @@ const { must, audit } = require('../db');
 const { can, requirePerm } = require('../access');
 const { UserError, normalizeFileNo, UUID_RE } = require('../validate');
 const { localToUtc, localParts, addDays } = require('../time');
-const { requirePhone } = require('./calls');
+const { normalizePhone } = require('../validate');
+// The sheet's mobile is kept when it is a valid Saudi mobile; otherwise staff look it up in CRM.
+const phoneOrNull = v => { try { return normalizePhone(v); } catch { return null; } };
+const normalizeFileNoSafe = v => { try { return normalizeFileNo(v); } catch { return null; } };
 const C = require('../crm');
 
 const TOKEN_TTL_MS = 30 * 60 * 1000;
@@ -80,10 +83,28 @@ function crmRoutes() {
     const settings = await loadSettings(db);
     const mapping = Object.fromEntries(Object.keys(C.FIELDS).map(k => [k, map[k] === undefined ? null : C.FIELDS[k].label]));
 
-    // 1) Call list: visits whose latest appointment was completed on `date`.
+    // 1) Call list. By default every patient file of the sheet, once; with ?completed=1 only visits whose
+    // latest appointment was completed on `date`. Files already in the call list in the last 30 days are left out.
     const forCalls = can(req.user, 'importCalls') && req.query.for !== 'quality';
-    const missingForCalls = forCalls ? ['fileNo', 'phone', 'apptDate', 'apptStatus'].filter(k => map[k] === undefined) : [];
-    const targets = !forCalls || missingForCalls.length ? [] : C.targetVisits(book, map, settings, date);
+    const onlyCompleted = req.query.completed === '1';
+    const needed = onlyCompleted ? ['fileNo', 'apptDate', 'apptStatus'] : ['fileNo'];
+    const missingForCalls = forCalls ? needed.filter(k => map[k] === undefined) : [];
+    let targets = !forCalls || missingForCalls.length ? [] : onlyCompleted ? C.targetVisits(book, map, settings, date) : C.poolVisits(book, map);
+    const seen = new Set();
+    targets = targets.filter(x => x.fileNo && !seen.has(x.fileNo) && seen.add(x.fileNo));
+    let alreadyInList = 0;
+    if (targets.length) {
+      const since = new Date(Date.now() - 30 * 86400000).toISOString();
+      const inList = new Set();
+      const nos = targets.map(x => normalizeFileNoSafe(x.fileNo)).filter(Boolean);
+      for (let i = 0; i < nos.length; i += 500) {
+        const got = await must(db.from('call_queue').select('file_no').in('file_no', nos.slice(i, i + 500)).gte('created_at', since));
+        got.forEach(g => inList.add(g.file_no));
+      }
+      const before = targets.length;
+      targets = targets.filter(x => !inList.has(normalizeFileNoSafe(x.fileNo)));
+      alreadyInList = before - targets.length;
+    }
     const [doctors, users] = await Promise.all([
       must(db.from('doctors').select('id,name,name_ar,active')),
       must(db.from('app_users').select('id,name,role,branch,active'))
@@ -103,7 +124,8 @@ function crmRoutes() {
 
     // 2) File-opening quality, saved without names or ID numbers.
     let quality = null;
-    const canCheck = ['nameAr', 'nameEn', 'idNumber', 'birthDateOk', 'createdBy'].some(k => map[k] !== undefined);
+    // From the call list (?for=calls) the file is only used for calling; the quality check is its own upload.
+    const canCheck = req.query.for !== 'calls' && ['nameAr', 'nameEn', 'idNumber', 'birthDateOk', 'createdBy'].some(k => map[k] !== undefined);
     if (canCheck) {
       const q = C.analyzeQuality(book, map, settings.rules);
       const run = await must(db.from('crm_quality_runs').insert({
@@ -114,7 +136,7 @@ function crmRoutes() {
     }
     await audit(db, req.user.username, 'crm_upload', `rows=${book.rows.length} date=${date} targets=${targets.length} quality=${quality ? quality.runId : '-'}`);
     res.json({
-      ok: true, token, date, rows: book.rows.length, mapping, missingForCalls,
+      ok: true, token, date, rows: book.rows.length, mapping, missingForCalls, alreadyInList, onlyCompleted,
       targets: targets.length, groups, listSize: settings.listSize, quality,
       callers, lastAssignees: settings.lastAssignees.filter(id => callers.some(c => c.id === id))
     });
@@ -126,8 +148,11 @@ function crmRoutes() {
     sweep();
     const up = uploads.get(String(req.body?.token || ''));
     if (!up || up.userId !== req.user.id) throw new UserError('انتهت صلاحية الملف المرفوع. ارفعه مرة أخرى', 410);
-    const picks = Array.isArray(req.body?.picks) ? req.body.picks.filter(p => p && typeof p.crm === 'string').slice(0, 200) : [];
-    if (!picks.length) throw new UserError('اختر طبيباً أو عيادة واحدة على الأقل');
+    // Doctors/clinics to draw from; none chosen = every file of the upload.
+    const picks = Array.isArray(req.body?.picks) && req.body.picks.length
+      ? req.body.picks.filter(p => p && typeof p.crm === 'string').slice(0, 500)
+      : [...new Set(up.targets.map(t => t.doctor))].map(crm => ({ crm, doctorId: null, auto: true }));
+    if (!picks.length) throw new UserError('لا توجد ملفات في هذا الرفع');
     const [doctors, users] = await Promise.all([must(db.from('doctors').select('id,branch')), must(db.from('app_users').select('id,role,active'))]);
     const known = new Map(doctors.map(d => [d.id, d]));
     // Who gets how many: `plan` [{ userId, count }] gives each employee her own number (her target for the day).
@@ -160,8 +185,11 @@ function crmRoutes() {
     // Remember the CRM → system doctor links for next time.
     const settings = await loadSettings(db);
     let mapChanged = false;
-    for (const [crm, id] of chosen) if (settings.doctorMap[crm] !== id) { settings.doctorMap[crm] = id; mapChanged = true; }
-    settings.lastPicks = [...chosen.keys()];
+    const linkIds = new Map(picks.filter(p => !p.auto).map(p => [p.crm, chosen.get(p.crm)]));
+    for (const [crm, id] of linkIds) if (settings.doctorMap[crm] !== id) { settings.doctorMap[crm] = id; mapChanged = true; }
+    // Without a choice, use the links remembered from earlier uploads.
+    for (const p of picks) if (p.auto && settings.doctorMap[p.crm]) chosen.set(p.crm, settings.doctorMap[p.crm]);
+    if (linkIds.size) settings.lastPicks = [...linkIds.keys()];
     settings.lastAssignees = [...new Set(assignees)];
     settings.listSize = count;
     await saveSetting(db, C.SETTINGS_KEY, C.mergeSettings(settings));
@@ -197,11 +225,11 @@ function crmRoutes() {
         const d = doctorId ? known.get(doctorId) : null;
         const item = {
           file_no: normalizeFileNo(t.fileNo),
-          phone: requirePhone(t.phone),
+          phone: phoneOrNull(t.phone),
           doctor_id: doctorId,
           doctor_name_raw: doctorId ? null : (t.doctor || null),
           branch: t.branch || (d && d.branch !== 'الكل' ? d.branch : null),
-          visit_at: localToUtc(t.visitDate, t.visitTime, config.tz).toISOString(),
+          visit_at: t.visitDate ? localToUtc(t.visitDate, t.visitTime || '00:00', config.tz).toISOString() : null,
           updated_by: req.user.username,
           assigned_to: nextAssignee(),
           survey_type: surveyType,
@@ -209,7 +237,7 @@ function crmRoutes() {
           target_date: targetDate,
           batch_id: batch.id
         };
-        good.set(`${item.file_no}|${item.visit_at}`, item);
+        good.set(item.file_no, item);
       } catch (e) {
         if (!e.userMessage) throw e;
         errors.push({ fileNo: t.fileNo, error: e.message });

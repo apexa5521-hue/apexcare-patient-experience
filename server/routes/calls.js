@@ -16,8 +16,9 @@ const { z } = require('zod');
 
 const LIST_LIMIT = 500;
 const IMPORT_MAX = 5000;
-const OPEN = ['بانتظار الاتصال', 'لم يرد'];
-const CLOSED = ['تم', 'رفض', 'رقم خاطئ'];
+const OPEN = ['بانتظار الاتصال', 'لم يرد', 'مغلق'];
+// Toward the daily target every visit with an outcome counts (answered or not); «تم» = answered and surveyed.
+const HANDLED = ['تم', 'لم يرد', 'مغلق', 'رفض', 'رقم خاطئ'];
 
 const pad = (n) => String(n).padStart(2, '0');
 
@@ -56,7 +57,7 @@ function visitInstant(dateText, timeText, tz) {
 
 const callSchema = z.object({
   fileNo: z.string({ error: 'رقم الملف مطلوب' }),
-  phone: z.string({ error: 'رقم الجوال مطلوب للاتصال' }),
+  phone: z.preprocess(v => v || null, z.string().nullable()),
   doctorId: z.preprocess(v => v || null, z.string().regex(UUID_RE, 'اختر الطبيب من القائمة').nullable()),
   branch: z.preprocess(v => v || null, z.string().nullable()),
   visitDate: z.preprocess(v => v || null, z.string().nullable()),
@@ -139,7 +140,7 @@ function callRoutes() {
     }
     const row = await must(db.from('call_queue').insert({
       file_no: normalizeFileNo(d.fileNo),
-      phone: requirePhone(d.phone),
+      phone: normalizePhone(d.phone),
       doctor_id: doctor ? doctor.id : null,
       branch: normalizeBranch(d.branch) || (doctor && BRANCHES.includes(doctor.branch) ? doctor.branch : null),
       visit_at: visitInstant(d.visitDate, d.visitTime, config.tz),
@@ -168,9 +169,11 @@ function callRoutes() {
     const assigned = await must(db.from('call_queue').select('status,survey_type,department')
       .eq('assigned_to', req.user.id).eq('target_date', today));
     if (assigned.length) {
-      const closed = assigned.filter(c => CLOSED.includes(c.status)).length;
+      const n = st => assigned.filter(c => st.includes(c.status)).length;
+      const handled = n(HANDLED);
       const uniq = k => [...new Set(assigned.map(c => c[k]).filter(Boolean))];
-      return res.json({ ok: true, date: today, assigned: true, done: closed, target: assigned.length, met: closed >= assigned.length,
+      return res.json({ ok: true, date: today, assigned: true, done: handled, target: assigned.length, met: handled >= assigned.length,
+        answered: n(['تم']), noAnswer: n(['لم يرد', 'مغلق']), refused: n(['رفض']), wrongNumber: n(['رقم خاطئ']),
         surveyed: done, departments: uniq('department'), surveyTypes: uniq('survey_type') });
     }
     res.json({ ok: true, date: today, assigned: false, done, target: settings.dailyMinPerStaff, met: done >= settings.dailyMinPerStaff });
@@ -261,7 +264,7 @@ function callRoutes() {
         const doctor = raw.doctor ? byKey.get(doctorKey(raw.doctor)) || null : null;
         const item = {
           file_no: normalizeFileNo(raw.fileNo),
-          phone: requirePhone(raw.phone),
+          phone: normalizePhone(raw.phone),
           doctor_id: doctor ? doctor.id : null,
           doctor_name_raw: doctor ? null : String(raw.doctor || '').trim().slice(0, 80) || null,
           branch: normalizeBranch(raw.branch) || (doctor && BRANCHES.includes(doctor.branch) ? doctor.branch : null),

@@ -24,9 +24,9 @@ function kpiRoutes() {
     const start = localToUtc(date, '00:00', config.tz).toISOString(), end = localToUtc(addDays(date, 1), '00:00', config.tz).toISOString();
     const scope = branchScope(req.user);
     let exq = db.from('experiences').select('id,created_by,branch,sentiment,doctor_rating').eq('channel', 'اتصال').gte('created_at', start).lt('created_at', end);
-    let cq = db.from('call_queue').select('id,status,updated_by,branch').in('status', ['لم يرد', 'رفض', 'رقم خاطئ']).gte('last_attempt_at', start).lt('last_attempt_at', end);
+    let cq = db.from('call_queue').select('id,status,updated_by,branch').in('status', ['لم يرد', 'مغلق', 'رفض', 'رقم خاطئ']).gte('last_attempt_at', start).lt('last_attempt_at', end);
     if (scope) { exq = exq.eq('branch', scope); cq = cq.eq('branch', scope); }
-    let aq = db.from('call_queue').select('id,assigned_to').in('status', ['بانتظار الاتصال', 'لم يرد']);
+    let aq = db.from('call_queue').select('id,assigned_to').in('status', ['بانتظار الاتصال', 'لم يرد', 'مغلق']);
     if (scope) aq = aq.eq('branch', scope);
     // Visits assigned for this day (the employee's target when the list was built with numbers).
     let tq = db.from('call_queue').select('id,assigned_to,status,department,survey_type').eq('target_date', date);
@@ -42,7 +42,7 @@ function kpiRoutes() {
     const target = settings.dailyMinPerStaff;
     const byUser = new Map();
     const entry = (u) => {
-      if (!byUser.has(u.id)) byUser.set(u.id, { id: u.id, username: u.username, name: u.name, branch: u.branch || '', lastSeenAt: u.last_seen_at || null, done: 0, negative: 0, ratingSum: 0, ratingN: 0, noAnswer: 0, refused: 0, wrongNumber: 0, assignedOpen: 0, assignedToday: 0, closedToday: 0, departments: new Set() });
+      if (!byUser.has(u.id)) byUser.set(u.id, { id: u.id, username: u.username, name: u.name, branch: u.branch || '', lastSeenAt: u.last_seen_at || null, done: 0, negative: 0, ratingSum: 0, ratingN: 0, noAnswer: 0, refused: 0, wrongNumber: 0, assignedOpen: 0, assignedToday: 0, closedToday: 0, answeredToday: 0, departments: new Set() });
       return byUser.get(u.id);
     };
     // Everyone who makes survey calls is listed, even with nothing yet today.
@@ -58,14 +58,15 @@ function kpiRoutes() {
     for (const c of calls) {
       const u = byName.get(c.updated_by); if (!u) continue;
       const x = entry(u);
-      if (c.status === 'لم يرد') x.noAnswer++; else if (c.status === 'رفض') x.refused++; else x.wrongNumber++;
+      if (c.status === 'لم يرد' || c.status === 'مغلق') x.noAnswer++; else if (c.status === 'رفض') x.refused++; else x.wrongNumber++;
     }
     for (const c of open) { const u = c.assigned_to && byId.get(c.assigned_to); if (u) entry(u).assignedOpen++; }
     for (const c of planned) {
       const u = c.assigned_to && byId.get(c.assigned_to); if (!u) continue;
       const x = entry(u);
       x.assignedToday++;
-      if (['تم', 'رفض', 'رقم خاطئ'].includes(c.status)) x.closedToday++;
+      if (c.status !== 'بانتظار الاتصال') x.closedToday++;
+      if (c.status === 'تم') x.answeredToday++;
       if (c.department) x.departments.add(c.department);
     }
     const unassignedOpen = open.filter(c => !c.assigned_to).length;
@@ -78,7 +79,7 @@ function kpiRoutes() {
         id: x.id, username: x.username, name: x.name, branch: x.branch, done: x.done, target: tgt, met: got >= tgt,
         online: isOnline(x.lastSeenAt), lastSeen: formatLocal(x.lastSeenAt, config.tz),
         pct: Math.min(100, Math.round((got / tgt) * 100)), negative: x.negative, noAnswer: x.noAnswer, refused: x.refused, wrongNumber: x.wrongNumber, assignedOpen: x.assignedOpen,
-        assignedToday: x.assignedToday, closedToday: x.closedToday, departments: [...x.departments],
+        assignedToday: x.assignedToday, closedToday: x.closedToday, answeredToday: x.answeredToday, departments: [...x.departments],
         avgDoctor: x.ratingN ? Math.round((x.ratingSum / x.ratingN) * 100) / 100 : null
       };
     }).sort((a, b) => b.done - a.done || a.name.localeCompare(b.name, 'ar'));

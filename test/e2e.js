@@ -264,12 +264,12 @@ async function run() {
       await noHScroll('calls');
       assert.equal((JSON.stringify(db._store.tables)).includes('مريض تجريبي'), false, 'patient name column ignored');
 
-      await page.click(`#callTable tr:has-text("CALL-${tag}2") select[data-out]`);
-      await page.selectOption(`#callTable tr:has-text("CALL-${tag}2") select[data-out]`, 'لم يرد');
+      await page.click(`#callTable tr:has-text("CALL-${tag}2") [data-out][data-v="لم يرد"]`);
       await page.waitForSelector(`#callTable tr:has-text("CALL-${tag}2") .pill:has-text("لم يرد")`);
 
-      await page.click(`#callTable tr:has-text("CALL-${tag}1") [data-start]`);
-      await page.waitForSelector('#callBanner:not(.hidden)');
+      // «ردّ» opens the experience form under the file's row
+      await page.click(`#callTable tr:has-text("CALL-${tag}1") [data-answer]`);
+      await page.waitForSelector('#callTable .call-inline #exForm');
       assert.equal(await page.inputValue('#exFile'), `CALL-${tag}1`);
       assert.equal(await page.inputValue('#exPhone'), '0551112233');
       assert.equal(await page.$eval('#chSeg input:checked', i => i.value), 'اتصال');
@@ -280,12 +280,11 @@ async function run() {
       await page.click('[data-stars=doctorRating] label >> nth=4');
       await page.click('#sentSeg label:has-text("إيجابية")');
       await page.waitForTimeout(350);
-      await page.evaluate(() => window.scrollTo(0, 0));
       await shot('12-call-survey');
       await page.click('#exSave');
       await page.waitForFunction(() => { const t=document.querySelector('#toast.on:not(.err)'); return t && t.textContent.includes('إغلاق الاتصال'); }, { timeout: 10000 });
       assert.match(await page.innerText('#toast'), /إغلاق الاتصال/);
-      assert.equal(await page.isHidden('#callBanner'), true);
+      assert.equal(await page.$('#callTable .call-inline'), null, 'the form went back after saving');
       const call = db._store.tables.call_queue.find(c => c.file_no === `CALL-${tag}1`);
       assert.equal(call.status, 'تم');
       assert.equal(db._store.tables.experiences.find(e => e.id === call.experience_id).channel, 'اتصال');

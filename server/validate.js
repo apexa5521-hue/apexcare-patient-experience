@@ -15,9 +15,9 @@ const NOT_APPLICABLE = 'لا ينطبق';
 const CHANNELS = ['حضوري', 'اتصال'];
 // The patient rates on an iPad handed over by staff; listed in filters but never chosen in the staff form.
 const SELF_CHANNEL = 'تقييم ذاتي';
-const CALL_STATUSES = ['بانتظار الاتصال', 'لم يرد', 'رفض', 'رقم خاطئ', 'تم'];
+const CALL_STATUSES = ['بانتظار الاتصال', 'لم يرد', 'مغلق', 'رفض', 'رقم خاطئ', 'تم'];
 // Outcomes a caller can record without a survey; "تم" is set only by saving the survey.
-const CALL_OUTCOMES = ['لم يرد', 'رفض', 'رقم خاطئ', 'بانتظار الاتصال'];
+const CALL_OUTCOMES = ['لم يرد', 'مغلق', 'رفض', 'رقم خاطئ', 'بانتظار الاتصال'];
 
 class UserError extends Error {
   constructor(message, status = 400) {

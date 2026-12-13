@@ -96,7 +96,9 @@ test('dates and times pasted from Excel are understood', () => {
 });
 
 test('call list: add, outcomes, and a phone survey closes the call', async () => {
-  assert.match((await t.call('POST', '/api/calls', { token: staffToken, body: { fileNo: 'Q-1' } })).body.error, /الجوال/);
+  // the mobile is optional (staff look it up in CRM), but must be valid when given
+  assert.match((await t.call('POST', '/api/calls', { token: staffToken, body: { fileNo: 'Q-0', phone: '123' } })).body.error, /الجوال/);
+  assert.equal((await t.call('POST', '/api/calls', { token: staffToken, body: { fileNo: 'Q-0' } })).status, 201);
   const add = await t.call('POST', '/api/calls', { token: staffToken, body: { fileNo: 'Q-1', phone: '+966 50 111 2222', doctorId: doc.id, visitDate: '2026-10-20', visitTime: '10:00' } });
   assert.equal(add.status, 201, JSON.stringify(add.body));
   const dup = await t.call('POST', '/api/calls', { token: staffToken, body: { fileNo: 'Q-1', phone: '0501112222', visitDate: '2026-10-20', visitTime: '10:00' } });

@@ -229,6 +229,28 @@ function mergeBooks(parts) {
   return { book: { headers: present, rows: [...byFile.values(), ...noFile] }, map };
 }
 
+/**
+ * Every patient file of the sheet, once per file number (the call list does not need a date or status):
+ * mobile, doctor and branch when the sheet has them; the appointment date when it can be read.
+ */
+function poolVisits({ rows }, map) {
+  const out = new Map();
+  for (const row of rows) {
+    const fileNo = map.fileNo !== undefined ? norm(row[map.fileNo]) : '';
+    if (!fileNo) continue;
+    const when = map.apptDate !== undefined ? splitDateTime(row[map.apptDate]) : null;
+    out.set(fileNo, {
+      fileNo,
+      phone: map.phone !== undefined ? norm(row[map.phone]) : '',
+      doctor: map.doctor !== undefined ? norm(row[map.doctor]) : '',
+      branch: map.branch !== undefined ? normalizeBranch(row[map.branch]) : null,
+      visitDate: when ? when.date : null,
+      visitTime: when ? when.time : null
+    });
+  }
+  return [...out.values()];
+}
+
 /** Visits whose latest appointment has a completed status on `date` (YYYY-MM-DD, local). Names are not read. */
 function targetVisits({ rows }, map, settings, date) {
   const done = new Set(settings.completedStatuses.map(norm));
@@ -328,5 +350,5 @@ module.exports = {
   mergeBooks,
   FIELDS, DEFAULT_SETTINGS, SETTINGS_KEY, ERRORS, MAX_ROWS,
   mergeSettings, loadSettings, mapColumns, readWorkbook, cellText, splitDateTime,
-  validId, rowErrors, analyzeQuality, targetVisits, nameKey, suggestDoctor, sample
+  validId, rowErrors, analyzeQuality, targetVisits, poolVisits, nameKey, suggestDoctor, sample
 };

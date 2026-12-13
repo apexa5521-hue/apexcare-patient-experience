@@ -116,11 +116,11 @@ create table if not exists call_queue (
   created_at timestamptz not null default now(),
   visit_at timestamptz,
   file_no text not null check (file_no ~ '^[A-Za-z0-9/-]{1,20}$'),
-  phone text not null check (phone ~ '^05[0-9]{8}$'),
+  phone text check (phone is null or phone ~ '^05[0-9]{8}$'),   -- optional: staff look it up in CRM by file number
   doctor_id uuid references doctors(id),
   doctor_name_raw text,
   branch text check (branch in ('بريدة','عنيزة')),
-  status text not null default 'بانتظار الاتصال' check (status in ('بانتظار الاتصال','لم يرد','رفض','رقم خاطئ','تم')),
+  status text not null default 'بانتظار الاتصال' check (status in ('بانتظار الاتصال','لم يرد','مغلق','رفض','رقم خاطئ','تم')),
   attempts smallint not null default 0,
   last_attempt_at timestamptz,
   experience_id uuid references experiences(id),
