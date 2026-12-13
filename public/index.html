@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#eef9ff">
 <script nonce="__CSP_NONCE__">(function(){try{var t=localStorage.getItem('pe_theme');if(t!=='dark'&&t!=='light')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t;}catch(e){}})();</script>
-<script src="/i18n.js?v=7" nonce="__CSP_NONCE__"></script>
+<script src="/i18n.js?v=8" nonce="__CSP_NONCE__"></script>
 <title>PatieMed | Patient Experience & Satisfaction</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1525,7 +1525,11 @@ function crmUploadResult(r) {
     return;
   }
   if (!r.targets) {
-    $('#crmResult').innerHTML = head + `<p class="muted">لا توجد ملفات جديدة في هذا الملف: كلها موجودة في القائمة. لإعادتها احذف استيرادها من «سجل الاستيرادات (تراجع)».</p>`;
+    $('#crmResult').innerHTML = head + (r.alreadyInList
+      ? `<div class="card pad crm-warn"><b>كل ملفات هذا الملف (${n0(r.alreadyInList)}) موجودة في قائمة الاتصال من رفع سابق</b>، فما فيه ملفات جديدة تُسند. إذا كان الرفع السابق تجربة، احذفه ثم ارفع الملف من جديد.
+          ${has('deleteData') ? '<div style="margin-top:10px"><button type="button" class="btn sm" id="crmOpenUndo">↶ فتح سجل الاستيرادات لحذفه</button></div>' : ''}</div>`
+      : `<div class="card pad crm-warn">ما لقيت أرقام ملفات في الملف. تأكد إن فيه عمود «رقم الملف»، أو حدّد اسمه من الإدارة ← إعدادات ملف CRM.</div>`);
+    if ($('#crmOpenUndo')) $('#crmOpenUndo').onclick = () => batchesModal();
     return;
   }
   const depts = [...new Set((S.lk.doctors || []).map(d => d.specialty).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ar'));

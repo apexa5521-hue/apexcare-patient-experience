@@ -1397,7 +1397,13 @@ window.PE_DICT = {
 "عمود": "Column",
 "تاريخ الموعد": "Appointment date",
 "ملف مريض": "patient files",
-"لا توجد ملفات جديدة في هذا الملف: كلها موجودة في القائمة. لإعادتها احذف استيرادها من «سجل الاستيرادات (تراجع)».": "No new files in this sheet: they are all already in the list. To bring them back, delete their import from «Import log (undo)»."
+"لا توجد ملفات جديدة في هذا الملف: كلها موجودة في القائمة. لإعادتها احذف استيرادها من «سجل الاستيرادات (تراجع)».": "No new files in this sheet: they are all already in the list. To bring them back, delete their import from «Import log (undo)».",
+"كل ملفات هذا الملف": "All files in this sheet",
+"موجودة في قائمة الاتصال من رفع سابق": "are already in the call list from an earlier upload",
+"، فما فيه ملفات جديدة تُسند. إذا كان الرفع السابق تجربة، احذفه ثم ارفع الملف من جديد.": ", so there are no new files to assign. If the earlier upload was a test, delete it and upload the file again.",
+"فما فيه ملفات جديدة تُسند. إذا كان الرفع السابق تجربة، احذفه ثم ارفع الملف من جديد.": "so there are no new files to assign. If the earlier upload was a test, delete it and upload the file again.",
+"↶ فتح سجل الاستيرادات لحذفه": "↶ Open the import log to delete it",
+"ما لقيت أرقام ملفات في الملف. تأكد إن فيه عمود «رقم الملف»، أو حدّد اسمه من الإدارة ← إعدادات ملف CRM.": "No file numbers found in the sheet. Make sure it has a «File number» column, or set its name in Admin → CRM file settings."
 }
 ;
 
