@@ -401,3 +401,17 @@ test('appointment status: counts per status in the file; only the ticked statuse
   const got = t.db._store.tables.call_queue.filter(c => /^70\d$/.test(c.file_no)).map(c => c.file_no).sort();
   assert.deepEqual(got, ['700', '701', '703']);
 });
+
+test('an employee tied to a branch sees every file assigned to her, even files with no branch', async () => {
+  const a = t.addUser({ username: 'u.branchy', name: 'فرعية', role: 'case_officer', branch: 'عنيزة' });
+  const ta = await t.login('u.branchy');
+  const rows = Array.from({ length: 3 }, (_, i) => ['هند علي محمد السالم', 'Hind Ali Mohammed Alsalem', `60${i}`, '', '1012345678', 'صحيح', 'د.عادل الحربي', '', '2026-09-01 10:00', 'روان', '', 'مكتمل']);
+  const r = await send(tok.quality, '/api/crm/upload?for=calls', await xlsx(rows));
+  const built = await t.call('POST', '/api/crm/build-list', { token: tok.quality, body: { token: r.body.token, plan: [{ userId: a.id, count: 3 }] } });
+  assert.equal(built.body.inserted, 3, JSON.stringify(built.body));
+  const mine = (await t.call('GET', '/api/calls', { token: ta })).body.rows.filter(x => /^60\d$/.test(x.fileNo));
+  assert.equal(mine.length, 3, 'assigned files show although they have no branch');
+  // the import log says who got how many
+  const b = (await t.call('GET', '/api/calls/batches', { token: tok.quality })).body.batches[0];
+  assert.deepEqual(b.perAssignee, [{ name: 'فرعية', count: 3 }]);
+});

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#eef9ff">
 <script nonce="__CSP_NONCE__">(function(){try{var t=localStorage.getItem('pe_theme');if(t!=='dark'&&t!=='light')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t;}catch(e){}})();</script>
-<script src="/i18n.js?v=8" nonce="__CSP_NONCE__"></script>
+<script src="/i18n.js?v=9" nonce="__CSP_NONCE__"></script>
 <title>PatieMed | Patient Experience & Satisfaction</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1609,7 +1609,8 @@ function crmUploadResult(r) {
       department: $('#crmDept') ? $('#crmDept').value || null : null, mode: $('#crmMode').value });
     closeModal();
     const split = Object.entries(out.perAssignee || {}).map(([id, n]) => `${(r.callers.find(c => c.id === id) || {}).name || ''}: ${n0(n)}`).join('، ');
-    toast(`نزلت القوائم: ${n0(out.inserted)} ملف${split ? ` (${split})` : ''}${out.duplicates ? ` · ${n0(out.duplicates)} موجود مسبقاً` : ''}`);
+    if (!out.inserted) toast(`ما انضاف أي ملف: ${out.duplicates ? 'الملفات موجودة في القائمة مسبقاً' : 'لا توجد ملفات تطابق الحالات المحددة'}`, true);
+    else toast(`نزلت القوائم: ${n0(out.inserted)} ملف${split ? ` (${split})` : ''}${out.duplicates ? ` · ${n0(out.duplicates)} موجود مسبقاً` : ''}`);
     loadCalls(); refreshCallBadge();
   });
 }
@@ -1807,7 +1808,11 @@ const wave = (() => {
 
 
 /* ---------- online status: ping every minute while the page is open and visible ---------- */
-setInterval(() => { if (S.token && !document.hidden) api('GET', '/ping').catch(() => {}); }, 60000);
+setInterval(() => {
+  if (!S.token || document.hidden) return;
+  api('GET', '/ping').catch(() => {});
+  if (has('calls')) { refreshCallBadge(); loadMyProgress(true); }
+}, 60000);
 document.addEventListener('visibilitychange', () => { if (S.token && !document.hidden) api('GET', '/ping').catch(() => {}); });
 const presence = x => (x.online
   ? '<span class="presence on" title="متصل الآن"><i></i>متصل الآن</span>'
@@ -1824,7 +1829,8 @@ async function batchesModal() {
     $('#batchList').innerHTML = batches.length ? `<div class="tbl-wrap"><table><thead><tr><th>الوقت</th><th>المصدر</th><th>الزيارات</th><th></th></tr></thead><tbody>
       ${batches.map(b => `<tr><td><span class="ltr num">${esc(b.at)}</span><div class="tiny muted">${esc(b.by)}</div></td>
         <td>${esc(b.source)}${b.label ? `<div class="tiny muted">${esc(b.label)}</div>` : ''}</td>
-        <td><b class="num">${n0(b.total)}</b><div class="tiny muted">مفتوحة ${n0(b.open)} · مسندة ${n0(b.assigned)} · سُجّلت ${n0(b.surveyed)}</div></td>
+        <td><b class="num">${n0(b.total)}</b><div class="tiny muted">مفتوحة ${n0(b.open)} · مسندة ${n0(b.assigned)} · سُجّلت ${n0(b.surveyed)}</div>
+          ${b.perAssignee && b.perAssignee.length ? `<div class="tiny">${b.perAssignee.map(x => `${esc(x.name)}: <b class="num">${n0(x.count)}</b>`).join(' · ')}</div>` : ''}</td>
         <td><div class="batch-acts">${b.assigned ? `<button class="btn ghost sm" type="button" data-unassign="${esc(b.id)}">إلغاء الإسناد</button>` : ''}
           ${b.total - b.surveyed > 0 || !b.total ? `<button class="btn ghost sm danger-btn" type="button" data-del-batch="${esc(b.id)}">حذف الاستيراد</button>` : ''}</div></td></tr>`).join('')}
       </tbody></table></div>` : '<div class="empty"><b>لا توجد استيرادات</b></div>';

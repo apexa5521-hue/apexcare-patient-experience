@@ -1403,7 +1403,10 @@ window.PE_DICT = {
 "، فما فيه ملفات جديدة تُسند. إذا كان الرفع السابق تجربة، احذفه ثم ارفع الملف من جديد.": ", so there are no new files to assign. If the earlier upload was a test, delete it and upload the file again.",
 "فما فيه ملفات جديدة تُسند. إذا كان الرفع السابق تجربة، احذفه ثم ارفع الملف من جديد.": "so there are no new files to assign. If the earlier upload was a test, delete it and upload the file again.",
 "↶ فتح سجل الاستيرادات لحذفه": "↶ Open the import log to delete it",
-"ما لقيت أرقام ملفات في الملف. تأكد إن فيه عمود «رقم الملف»، أو حدّد اسمه من الإدارة ← إعدادات ملف CRM.": "No file numbers found in the sheet. Make sure it has a «File number» column, or set its name in Admin → CRM file settings."
+"ما لقيت أرقام ملفات في الملف. تأكد إن فيه عمود «رقم الملف»، أو حدّد اسمه من الإدارة ← إعدادات ملف CRM.": "No file numbers found in the sheet. Make sure it has a «File number» column, or set its name in Admin → CRM file settings.",
+"ما انضاف أي ملف:": "No file was added:",
+"الملفات موجودة في القائمة مسبقاً": "the files are already in the list",
+"لا توجد ملفات تطابق الحالات المحددة": "no files match the ticked statuses"
 }
 ;
 

@@ -94,17 +94,20 @@ function callRoutes() {
     const q = req.query;
     const status = typeof q.status === 'string' && q.status ? q.status : null;
     if (status && status !== 'open' && !CALL_STATUSES.includes(status)) throw new UserError('قيمة فلتر غير صالحة');
-    const branch = branchScope(req.user) || (q.branch ? normalizeBranch(q.branch) : null);
+    const scope = branchScope(req.user);
+    const own = !can(req.user, 'importCalls');
+    const branch = scope || (q.branch ? normalizeBranch(q.branch) : null);
     let query = db.from('call_queue').select('*', { count: 'exact' });
     query = !status || status === 'open' ? query.in('status', OPEN) : query.eq('status', status);
-    if (branch) query = query.eq('branch', branch);
+    // An employee always sees the visits assigned to her, whatever their branch (sheets often have none);
+    // her branch only limits the unassigned ones (filtered below).
+    if (branch && !(own && scope)) query = query.eq('branch', branch);
     const from = q.from ? parseDate(q.from) : null;
     const to = q.to ? parseDate(q.to) : null;
     if (from) query = query.gte('visit_at', localToUtc(from, '00:00', config.tz).toISOString());
     if (to) query = query.lt('visit_at', localToUtc(addDays(to, 1), '00:00', config.tz).toISOString());
     if (q.fileNo) query = query.ilike('file_no', `%${String(q.fileNo).replace(/[^A-Za-z0-9/-]/g, '').slice(0, 20)}%`);
     // Employees who do not build the list see their own calls and the ones left for anyone; managers can filter by employee.
-    const own = !can(req.user, 'importCalls');
     const mine = (x) => x.or(`assigned_to.is.null,assigned_to.eq.${req.user.id}`);
     if (own) query = mine(query);
     else if (q.assignee === 'none') query = query.or('assigned_to.is.null');
@@ -125,7 +128,8 @@ function callRoutes() {
       ok: true,
       summary: { pending, noAnswer, done },
       total: count ?? data.length,
-      rows: data.map(c => mapCall(c, { tz: config.tz, doctorNames, userNames })),
+      rows: data.filter(c => !(own && scope) || c.assigned_to === req.user.id || !c.branch || c.branch === scope)
+        .map(c => mapCall(c, { tz: config.tz, doctorNames, userNames })),
       callers: own ? [] : users.filter(u => u.active && can(u, 'calls') && u.role !== 'admin').map(u => ({ id: u.id, name: u.name }))
     });
   });
@@ -185,6 +189,7 @@ function callRoutes() {
     const { db, config } = req.ctx;
     const batches = await must(db.from('call_batches').select('*').order('created_at', { ascending: false }).limit(30));
     const rows = batches.length ? await must(db.from('call_queue').select('batch_id,status,assigned_to,experience_id').in('batch_id', batches.map(b => b.id))) : [];
+    const people = new Map((await must(db.from('app_users').select('id,name'))).map(u => [u.id, u.name]));
     res.json({
       ok: true,
       batches: batches.map(b => {
@@ -192,7 +197,10 @@ function callRoutes() {
         return {
           id: b.id, at: formatLocal(b.created_at, config.tz), by: b.created_by || '', source: b.source, label: b.label || '',
           total: mine.length, open: mine.filter(c => OPEN.includes(c.status)).length,
-          surveyed: mine.filter(c => c.experience_id).length, assigned: mine.filter(c => c.assigned_to).length
+          surveyed: mine.filter(c => c.experience_id).length, assigned: mine.filter(c => c.assigned_to).length,
+          // Who got how many from this import
+          perAssignee: [...mine.reduce((m, c) => (c.assigned_to ? m.set(c.assigned_to, (m.get(c.assigned_to) || 0) + 1) : m), new Map())]
+            .map(([id, n]) => ({ name: people.get(id) || '—', count: n }))
         };
       })
     });
