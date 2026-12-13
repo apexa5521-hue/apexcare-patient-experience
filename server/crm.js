@@ -19,8 +19,8 @@ const FIELDS = {
   phone:         { label: 'رقم الجوال', role: 'calls', aliases: ['رقم الهاتف', 'رقم الجوال', 'الجوال', 'الهاتف', 'Phone', 'Mobile'] },
   doctor:        { label: 'الطبيب / العيادة', role: 'calls', aliases: ['طبيب', 'الطبيب', 'Doctor'] },
   branch:        { label: 'الفرع', role: 'calls', aliases: ['الفرع', 'Branch'] },
-  apptDate:      { label: 'تاريخ آخر موعد', role: 'calls', aliases: ['آخر موعد Date', 'اخر موعد Date', 'Last Appointment Date'] },
-  apptStatus:    { label: 'حالة آخر موعد', role: 'calls', aliases: ['آخر موعد Status', 'اخر موعد Status', 'Last Appointment Status'] },
+  apptDate:      { label: 'تاريخ الموعد', role: 'calls', aliases: ['آخر موعد Date', 'اخر موعد Date', 'Last Appointment Date', 'تاريخ الموعد', 'تاريخ آخر موعد', 'Appointment Date'] },
+  apptStatus:    { label: 'حالة الموعد', role: 'calls', aliases: ['آخر موعد Status', 'اخر موعد Status', 'Last Appointment Status', 'حالة الموعد', 'حالة آخر موعد', 'حالة الحجز', 'Appointment Status', 'الحالة', 'Status'] },
   createdBy:     { label: 'فتح الملف بواسطة', role: 'quality', aliases: ['تم الإنشاء بواسطة', 'تم انشاءه بواسطة', 'أنشأ بواسطة', 'انشأ بواسطة', 'منشئ الملف', 'Created By'] },
   createdAt:     { label: 'تاريخ فتح الملف', role: 'quality', aliases: ['تم الإنشاء', 'تاريخ الإنشاء', 'تاريخ إنشاء الملف', 'Created Date', 'Create Date'] },
   nameAr:        { label: 'اسم المريض (عربي)', role: 'quality', aliases: ['الإسم الأول', 'الاسم الأول', 'الاسم بالعربي', 'الاسم العربي', 'الاسم الكامل'] },
@@ -245,7 +245,8 @@ function poolVisits({ rows }, map) {
       doctor: map.doctor !== undefined ? norm(row[map.doctor]) : '',
       branch: map.branch !== undefined ? normalizeBranch(row[map.branch]) : null,
       visitDate: when ? when.date : null,
-      visitTime: when ? when.time : null
+      visitTime: when ? when.time : null,
+      status: map.apptStatus !== undefined ? norm(row[map.apptStatus]).slice(0, 60) : ''
     });
   }
   return [...out.values()];

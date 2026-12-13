@@ -383,3 +383,21 @@ test('call list upload (default): every file once, none already in the list, pho
   const p = (await t.call('GET', '/api/calls/progress', { token: ta })).body;
   assert.deepEqual([p.target, p.done, p.answered, p.noAnswer, p.met], [4, 3, 1, 2, false]);
 });
+
+test('appointment status: counts per status in the file; only the ticked statuses are assigned', async () => {
+  const a = t.addUser({ username: 'u.status', name: 'حالات', role: 'staff' });
+  // a clinic export with its own headers: the status is column F «حالة الموعد»
+  const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet('d');
+  ws.addRow(['#', 'اسم المريض', 'رقم الملف', 'رقم الجوال', 'الطبيب', 'حالة الموعد']);
+  const st = ['مكتمل', 'مكتمل', 'ملغي', 'مكتمل', 'محجوز', 'ملغي'];
+  st.forEach((s, i) => ws.addRow([i + 1, 'سارة محمد علي الحربي', `70${i}`, `05570000${i}0`, 'د.عادل الحربي', s]));
+  const buf = Buffer.from(await wb.xlsx.writeBuffer());
+  const r = await send(tok.quality, '/api/crm/upload?for=calls', buf);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(r.body.statusCounts, [{ value: 'مكتمل', count: 3 }, { value: 'ملغي', count: 2 }, { value: 'محجوز', count: 1 }]);
+  const built = await t.call('POST', '/api/crm/build-list', { token: tok.quality, body: { token: r.body.token, statuses: ['مكتمل'], plan: [{ userId: a.id, count: 10 }] } });
+  assert.equal(built.status, 200, JSON.stringify(built.body));
+  assert.equal(built.body.inserted, 3, 'only the completed ones');
+  const got = t.db._store.tables.call_queue.filter(c => /^70\d$/.test(c.file_no)).map(c => c.file_no).sort();
+  assert.deepEqual(got, ['700', '701', '703']);
+});

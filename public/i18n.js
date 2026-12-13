@@ -1386,7 +1386,18 @@ window.PE_DICT = {
 "ردّ": "Answered",
 "برقم الملف": "by file number",
 "من CRM برقم الملف": "From CRM by file number",
-"افتح رفع ملف": "Open upload of"
+"افتح رفع ملف": "Open upload of",
+"عمود حالة الموعد": "Appointment status column",
+"حالة الموعد": "Appointment status",
+"حدد الحالات اللي تبي تتصل عليها": "Tick the statuses you want to call",
+"متاح للإسناد:": "Available to assign:",
+"(حسب الحالات المحددة)": "(by the ticked statuses)",
+"— بدون —": "— none —",
+"— فارغ —": "— empty —",
+"عمود": "Column",
+"تاريخ الموعد": "Appointment date",
+"ملف مريض": "patient files",
+"لا توجد ملفات جديدة في هذا الملف: كلها موجودة في القائمة. لإعادتها احذف استيرادها من «سجل الاستيرادات (تراجع)».": "No new files in this sheet: they are all already in the list. To bring them back, delete their import from «Import log (undo)»."
 }
 ;
 

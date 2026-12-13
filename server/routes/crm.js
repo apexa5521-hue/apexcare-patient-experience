@@ -137,6 +137,10 @@ function crmRoutes() {
     await audit(db, req.user.username, 'crm_upload', `rows=${book.rows.length} date=${date} targets=${targets.length} quality=${quality ? quality.runId : '-'}`);
     res.json({
       ok: true, token, date, rows: book.rows.length, mapping, missingForCalls, alreadyInList, onlyCompleted,
+      // Appointment statuses found among the files offered (e.g. مكتمل, ملغي…), so the manager picks which to call.
+      statusCounts: map.apptStatus === undefined ? null : [...targets.reduce((m, x) => m.set(x.status || '', (m.get(x.status || '') || 0) + 1), new Map())]
+        .map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count).slice(0, 30),
+      completedStatuses: settings.completedStatuses,
       targets: targets.length, groups, listSize: settings.listSize, quality,
       callers, lastAssignees: settings.lastAssignees.filter(id => callers.some(c => c.id === id))
     });
@@ -195,7 +199,9 @@ function crmRoutes() {
     await saveSetting(db, C.SETTINGS_KEY, C.mergeSettings(settings));
     void mapChanged;
 
-    const pool = up.targets.filter(t => chosen.has(t.doctor));
+    // Only the appointment statuses the manager ticked (none = every file).
+    const statuses = Array.isArray(req.body?.statuses) ? new Set(req.body.statuses.map(v => String(v ?? '').trim()).slice(0, 30)) : null;
+    const pool = up.targets.filter(t => chosen.has(t.doctor) && (!statuses || !statuses.size || statuses.has(t.status || '')));
     const picked = ordered
       ? pool.slice().sort((a, b) => `${a.visitDate} ${a.visitTime}`.localeCompare(`${b.visitDate} ${b.visitTime}`)).slice(0, count)
       : C.sample(pool, count);
