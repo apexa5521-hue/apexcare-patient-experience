@@ -111,7 +111,7 @@ function mapColumns(headers, pinned = {}) {
     if (map[k] !== undefined) continue;
     for (const a of f.aliases) {
       const an = norm(a);
-      const i = H.findIndex((h, j) => !used.has(j) && h && (h.includes(an) || an.includes(h)));
+      const i = H.findIndex((h, j) => !used.has(j) && h && h.length >= 3 && (h.includes(an) || an.includes(h)));
       if (i >= 0) { take(k, i); break; }
     }
   }

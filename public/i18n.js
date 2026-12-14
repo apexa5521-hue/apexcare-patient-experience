@@ -1406,7 +1406,12 @@ window.PE_DICT = {
 "ما لقيت أرقام ملفات في الملف. تأكد إن فيه عمود «رقم الملف»، أو حدّد اسمه من الإدارة ← إعدادات ملف CRM.": "No file numbers found in the sheet. Make sure it has a «File number» column, or set its name in Admin → CRM file settings.",
 "ما انضاف أي ملف:": "No file was added:",
 "الملفات موجودة في القائمة مسبقاً": "the files are already in the list",
-"لا توجد ملفات تطابق الحالات المحددة": "no files match the ticked statuses"
+"لا توجد ملفات تطابق الحالات المحددة": "no files match the ticked statuses",
+"صف العناوين:": "Header row:",
+"غيّر العمود إذا المثال غلط.": "Change the column if the example is wrong.",
+"مثال:": "Example:",
+"اختر عموده من «الأعمدة المقروءة» أعلاه.": "Choose its column under «Columns read» above.",
+"ما لقيت أرقام ملفات في العمود المختار. اختر عمود «رقم الملف» الصحيح من «الأعمدة المقروءة» أعلاه (انظر المثال).": "No file numbers in the chosen column. Choose the right «File number» column under «Columns read» above (see the example)."
 }
 ;
 
