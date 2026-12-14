@@ -1460,8 +1460,19 @@ async function crmPayload(file, override = {}) {
   const headers = rows[hr].map(xNorm);
   const { map } = await api('POST', '/crm/map', { headers });
   for (const [k, i] of Object.entries(override)) { if (k === 'headerRow') continue; if (i === null || i === undefined || i === '') delete map[k]; else map[k] = +i; }
-  const keys = Object.keys(map);
   const data = rows.slice(hr + 1).filter(r => r.some(v => xNorm(v)));
+  // A column found by its name but empty in this sheet (a hidden or blank column with the pinned name) is not
+  // used: another column with a matching name that holds values is taken instead.
+  const filled = c => data.reduce((a, r) => a + (xNorm(r[c]) ? 1 : 0), 0);
+  const LOOK = { fileNo: /ملف|file|mrn/i, phone: /جوال|هاتف|phone|mobile/i, apptStatus: /حالة|status/i };
+  for (const [k, re] of Object.entries(LOOK)) {
+    if (override[k] !== undefined && override[k] !== '') continue;
+    if (map[k] !== undefined && filled(map[k]) > 0) continue;
+    const taken = new Set(Object.entries(map).filter(([f]) => f !== k).map(([, i]) => i));
+    const best = headers.map((h, i) => [i, re.test(h) && !taken.has(i) ? filled(i) : 0]).sort((a, b) => b[1] - a[1])[0];
+    if (best && best[1] > 0) map[k] = best[0];
+  }
+  const keys = Object.keys(map);
   // First value of each column, shown on this screen only (to check the right column was picked).
   const width = Math.max(headers.length, ...data.slice(0, 50).map(r => r.length));
   const samples = Array.from({ length: width }, (_, c) => { const r = data.find(x => xNorm(x[c])); return r ? xNorm(r[c]).slice(0, 30) : ''; });
