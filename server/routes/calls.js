@@ -7,7 +7,7 @@ const express = require('express');
 const { must, countOf, audit } = require('../db');
 const { requirePerm, branchScope, can } = require('../access');
 const { localToUtc, addDays, formatLocal, localParts } = require('../time');
-const { loadSettings } = require('../crm');
+const { loadSettings, targetFor } = require('../crm');
 const { doctorKey } = require('./complaints');
 const {
   UserError, UUID_RE, BRANCHES, CALL_STATUSES, CALL_OUTCOMES, normalizeFileNo, normalizePhone, normalizeBranch, parse
@@ -165,7 +165,7 @@ function callRoutes() {
     const [settings, done] = await Promise.all([
       loadSettings(db),
       countOf(db.from('experiences').select('id', { count: 'exact', head: true })
-        .eq('created_by', req.user.id).eq('channel', 'اتصال')
+        .eq('created_by', req.user.id)
         .gte('created_at', localToUtc(today, '00:00', config.tz).toISOString())
         .lt('created_at', localToUtc(addDays(today, 1), '00:00', config.tz).toISOString()))
     ]);
@@ -180,7 +180,8 @@ function callRoutes() {
         answered: n(['تم']), noAnswer: n(['لم يرد', 'مغلق']), refused: n(['رفض']), wrongNumber: n(['رقم خاطئ']),
         surveyed: done, departments: uniq('department'), surveyTypes: uniq('survey_type') });
     }
-    res.json({ ok: true, date: today, assigned: false, done, target: settings.dailyMinPerStaff, met: done >= settings.dailyMinPerStaff });
+    const target = targetFor(settings, req.user);
+    res.json({ ok: true, date: today, assigned: false, done, target, met: done >= target });
   });
 
   /* ---------- undo: imports, their assignment, single visits ---------- */

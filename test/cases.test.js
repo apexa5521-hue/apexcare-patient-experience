@@ -281,3 +281,25 @@ test('the log shows when each experience was recorded, next to the visit time', 
   assert.match(row.recordedAt, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
   assert.notEqual(row.recordedAt, row.visitAt, 'recorded now, not at the visit time');
 });
+
+test('responsible department and deadline: set by a manager, logged, editable list of departments', async () => {
+  const e = await t.call('POST', '/api/experiences', { token: tok.staffB, body: neg(docB.id, { fileNo: 'DL-1' }) });
+  const c = caseFor('تجربة سلبية', e.body.id);
+  const deps = (await t.call('GET', '/api/cases/departments', { token: tok.officer })).body.rows;
+  assert.ok(deps.includes('الاستقبال والحجز'));
+  const tomorrow = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+  assert.equal((await t.call('POST', `/api/cases/${c.id}/plan`, { token: tok.officer, body: { department: deps[0] } })).status, 403, 'case officers do not set it');
+  assert.equal((await t.call('POST', `/api/cases/${c.id}/plan`, { token: tok.ops, body: { department: 'قسم غير موجود' } })).status, 400);
+  assert.equal((await t.call('POST', `/api/cases/${c.id}/plan`, { token: tok.ops, body: { dueDate: '2020-01-01' } })).status, 400, 'not in the past');
+  const ok = await t.call('POST', `/api/cases/${c.id}/plan`, { token: tok.ops, body: { department: 'الاستقبال والحجز', dueDate: tomorrow, dueTime: '14:00' } });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  const got = (await t.call('GET', `/api/cases/${c.id}`, { token: tok.ops })).body.case;
+  assert.equal(got.department, 'الاستقبال والحجز');
+  assert.ok(got.dueAt.startsWith(tomorrow) && got.deadlineSetAt && got.deadlineSetBy === 'u.ops');
+  const list = (await t.call('GET', `/api/cases?department=${encodeURIComponent('الاستقبال والحجز')}&status=all`, { token: tok.ops })).body.rows;
+  assert.ok(list.some(x => x.id === c.id));
+  // the admin edits the list
+  assert.equal((await t.call('PUT', '/api/cases/departments', { token: tok.ops, body: { rows: ['أ'] } })).status, 403);
+  const put = await t.call('PUT', '/api/cases/departments', { token: tok.admin, body: { rows: ['الاستقبال والحجز', ' خدمة العملاء ', 'خدمة العملاء', ''] } });
+  assert.deepEqual(put.body.rows, ['الاستقبال والحجز', 'خدمة العملاء']);
+});

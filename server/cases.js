@@ -12,6 +12,16 @@ const OPEN_STATUSES = CASE_STATUSES.filter(s => s !== 'مغلقة');
 const CLOSE_REASONS = ['تم الحل', 'تم الاعتذار والتوضيح', 'إجراء تصحيحي / تعويض', 'تعذّر التواصل', 'غير مبررة', 'مكررة', 'تقييم قديم'];
 const CONTACT_OUTCOMES = ['تم التواصل', 'لم يرد', 'مشغول / مغلق', 'رقم خاطئ', 'طلب معاودة الاتصال', 'أُرسلت رسالة'];
 const SLA_HOURS = { 'عالية': 24, 'متوسطة': 48, 'بسيطة': 72 };
+
+// Departments a case can be given to. The admin edits the list (app_settings); these are the defaults.
+const DEPARTMENTS_KEY = 'case_departments';
+const DEFAULT_DEPARTMENTS = ['الاستقبال والحجز', 'خدمة العملاء', 'التمريض', 'الأطباء (القسم الطبي)', 'المالية والتأمين',
+  'التشغيل والإدارة', 'الجودة وسلامة المرضى', 'التعقيم والنظافة', 'الصيانة والمرافق', 'تقنية المعلومات'];
+const cleanDepartments = v => (Array.isArray(v) ? [...new Set(v.map(x => String(x ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean).map(x => x.slice(0, 60)))].slice(0, 40) : []);
+async function loadDepartments(db) {
+  const { data } = await db.from('app_settings').select('value').eq('key', DEPARTMENTS_KEY).maybeSingle();
+  try { const rows = cleanDepartments(data ? JSON.parse(data.value) : null); return rows.length ? rows : DEFAULT_DEPARTMENTS; } catch { return DEFAULT_DEPARTMENTS; }
+}
 const SEVERITIES = Object.keys(SLA_HOURS);
 
 function dueAt(createdAt, severity) {
@@ -70,6 +80,7 @@ async function caseIdsFor(db, source, ids) {
 }
 
 module.exports = {
+  DEPARTMENTS_KEY, DEFAULT_DEPARTMENTS, cleanDepartments, loadDepartments,
   caseIdsFor,
   SOURCES, CASE_STATUSES, OPEN_STATUSES, CLOSE_REASONS, CONTACT_OUTCOMES, SLA_HOURS,
   dueAt, openCases, addEvent, syncSource

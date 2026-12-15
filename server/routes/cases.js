@@ -32,7 +32,8 @@ function mapCase(c, user, { tz, userById, doctorNames }) {
     assignedTo: a ? { id: a.id, name: a.name } : null, mine: c.assigned_to === user.id,
     dueAt: formatLocal(c.due_at, tz), overdue: isOverdue(c),
     firstResponseAt: formatLocal(c.first_response_at, tz), closedAt: formatLocal(c.closed_at, tz),
-    closeReason: c.close_reason || '', resolution: c.resolution || '', closedBy: c.closed_by || '', approvedBy: c.approved_by || ''
+    closeReason: c.close_reason || '', resolution: c.resolution || '', closedBy: c.closed_by || '', approvedBy: c.approved_by || '',
+    department: c.department || '', deadlineSetAt: formatLocal(c.deadline_set_at, tz), deadlineSetBy: c.deadline_set_by || ''
   };
 }
 
@@ -92,6 +93,7 @@ function caseRoutes() {
     else if (C.CASE_STATUSES.includes(status)) query = query.eq('status', status);
     else if (status !== 'all') throw new UserError('قيمة فلتر غير صالحة');
     if (q.source) { if (!C.SOURCES.includes(q.source)) throw new UserError('قيمة فلتر غير صالحة'); query = query.eq('source', q.source); }
+    if (q.department) query = query.eq('department', String(q.department).slice(0, 60));
     if (q.severity) query = query.eq('severity', String(q.severity));
     if (q.fileNo) query = query.ilike('file_no', `%${String(q.fileNo).replace(/[^A-Za-z0-9/-]/g, '').slice(0, 20)}%`);
 
@@ -166,6 +168,16 @@ function caseRoutes() {
     });
   });
 
+  // The departments a case can be given to (the admin keeps the list).
+  r.get('/departments', async (req, res) => res.json({ ok: true, rows: await C.loadDepartments(req.ctx.db) }));
+  r.put('/departments', requirePerm('manageSetup'), async (req, res) => {
+    const rows = C.cleanDepartments(req.body?.rows);
+    if (!rows.length) throw new UserError('أضف قسماً واحداً على الأقل');
+    await must(req.ctx.db.from('app_settings').upsert({ key: C.DEPARTMENTS_KEY, value: JSON.stringify(rows), updated_at: new Date().toISOString() }, { onConflict: 'key' }));
+    await audit(req.ctx.db, req.user.username, 'update_departments', rows.join('، ').slice(0, 280));
+    res.json({ ok: true, rows });
+  });
+
   r.get('/:id', async (req, res) => {
     const { db, config } = req.ctx;
     const c = await loadCase(req, req.params.id);
@@ -216,6 +228,33 @@ function caseRoutes() {
     }
     await update(req, c, { assigned_to: userId });
     await C.addEvent(req.ctx.db, c.id, req.user.username, 'إسناد', { body: `أُسندت إلى: ${name}` });
+    res.json({ ok: true });
+  });
+
+  // Responsible department and deadline: when the deadline was given, by whom, and by when it must be solved.
+  r.post('/:id/plan', requirePerm('assignCases'), async (req, res) => {
+    const c = await loadCase(req, req.params.id);
+    assertBranch(req.user, c.branch);
+    if (c.status === 'مغلقة') throw new UserError('الحالة مغلقة. أعد فتحها أولاً');
+    const patch = {};
+    const notes = [];
+    if (req.body && 'department' in req.body) {
+      const dep = String(req.body.department || '').trim();
+      if (dep && !(await C.loadDepartments(req.ctx.db)).includes(dep)) throw new UserError('اختر القسم من القائمة');
+      patch.department = dep || null;
+      notes.push(`القسم المسؤول: ${dep || 'بدون'}`);
+    }
+    if (req.body && req.body.dueDate) {
+      const date = String(req.body.dueDate), time = String(req.body.dueTime || '23:59');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) throw new UserError('صيغة التاريخ غير صالحة');
+      const due = localToUtc(date, time, req.ctx.config.tz);
+      if (due.getTime() < Date.now() - 60000) throw new UserError('الموعد النهائي لا يكون في الماضي');
+      Object.assign(patch, { due_at: due.toISOString(), deadline_set_at: new Date().toISOString(), deadline_set_by: req.user.username });
+      notes.push(`المهلة حتى ${date} ${time}`);
+    }
+    if (!notes.length) throw new UserError('لا توجد تغييرات');
+    await update(req, c, patch);
+    await C.addEvent(req.ctx.db, c.id, req.user.username, 'ملاحظة', { body: notes.join(' · ') });
     res.json({ ok: true });
   });
 

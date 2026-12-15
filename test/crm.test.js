@@ -140,12 +140,12 @@ test('daily minimum per employee: progress, alert threshold and the today report
   }
   await t.call('POST', '/api/experiences', { token: tok.staff, body: experience(doc.id, { fileNo: 'T-in', channel: 'حضوري', visitDate: '2026-03-10' }) });
   p = (await t.call('GET', '/api/calls/progress', { token: tok.staff })).body;
-  assert.deepEqual([p.done, p.met], [2, true], 'in-person ones do not count');
+  assert.deepEqual([p.done, p.met], [3, true], 'every experience she records counts (phone and in person)');
 
   assert.equal((await t.call('GET', '/api/kpis/today', { token: tok.staff })).status, 403);
   const today = (await t.call('GET', '/api/kpis/today', { token: tok.quality })).body;
   const me = today.staff.find(s => s.username === 'u.staff');
-  assert.deepEqual([me.done, me.target, me.met, me.pct], [2, 2, true, 100]);
+  assert.deepEqual([me.done, me.target, me.met, me.pct], [3, 2, true, 100]);
   assert.equal(today.totals.staffMet >= 1, true);
   assert.equal(today.staff.some(s => s.username === 'u.admin'), false, 'system admin is not a caller');
 });
@@ -414,4 +414,20 @@ test('an employee tied to a branch sees every file assigned to her, even files w
   // the import log says who got how many
   const b = (await t.call('GET', '/api/calls/batches', { token: tok.quality })).body.batches[0];
   assert.deepEqual(b.perAssignee, [{ name: 'فرعية', count: 3 }]);
+});
+
+test('default targets: per role, per employee (wins), else the daily minimum; offered when assigning', async () => {
+  const a = t.addUser({ username: 'u.t1', name: 'تارقت١', role: 'staff' }), b = t.addUser({ username: 'u.t2', name: 'تارقت٢', role: 'quality_specialist' });
+  const c = t.addUser({ username: 'u.t3', name: 'تارقت٣', role: 'case_officer' });
+  const r = await t.call('PUT', '/api/crm/settings', { token: tok.quality, body: { dailyMinPerStaff: 5, targets: { roles: { staff: 40, quality_specialist: 20 }, users: { [c.id]: 10, bogus: 3 } } } });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(r.body.settings.targets, { roles: { staff: 40, quality_specialist: 20 }, users: { [c.id]: 10 } });
+  const p = async (u) => (await t.call('GET', '/api/calls/progress', { token: await t.login(u) })).body.target;
+  assert.deepEqual([await p('u.t1'), await p('u.t2'), await p('u.t3')], [40, 20, 10]);
+  const up = (await upload(tok.quality, await xlsx())).body;
+  const cs = Object.fromEntries(up.callers.map(x => [x.id, x.target]));
+  assert.deepEqual([cs[a.id], cs[b.id], cs[c.id]], [40, 20, 10], 'the assignment window is pre-filled with each target');
+  const s = (await t.call('GET', '/api/crm/settings', { token: tok.quality })).body;
+  assert.ok(s.people.some(x => x.id === c.id), 'employees listed for per-employee targets');
+  await t.call('PUT', '/api/crm/settings', { token: tok.quality, body: { dailyMinPerStaff: 2 } });
 });

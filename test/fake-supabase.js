@@ -63,7 +63,7 @@ const SCHEMA = {
   },
   cases: {
     cols: ['id', 'created_at', 'updated_at', 'source', 'source_id', 'branch', 'doctor_id', 'file_no', 'phone', 'summary', 'category',
-      'severity', 'status', 'assigned_to', 'due_at', 'first_response_at', 'close_reason', 'resolution', 'closed_at', 'closed_by', 'approved_by'],
+      'severity', 'status', 'assigned_to', 'due_at', 'first_response_at', 'close_reason', 'resolution', 'closed_at', 'closed_by', 'approved_by', 'department', 'deadline_set_at', 'deadline_set_by'],
     unique: [['source', 'source_id']],
     defaults: () => ({ created_at: new Date().toISOString(), updated_at: new Date().toISOString(), severity: 'متوسطة', status: 'جديدة' })
   },

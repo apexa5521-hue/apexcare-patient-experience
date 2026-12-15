@@ -205,7 +205,10 @@ create table if not exists cases (
   resolution text check (char_length(resolution) <= 2000),
   closed_at timestamptz,
   closed_by text,
-  approved_by text
+  approved_by text,
+  department text,                 -- the department responsible for solving it
+  deadline_set_at timestamptz,     -- when a manager gave the deadline (due_at)
+  deadline_set_by text
 );
 create unique index if not exists cases_source_uniq on cases(source, source_id);
 create index if not exists cases_status_idx on cases(status);

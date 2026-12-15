@@ -6,7 +6,7 @@ const { computeKpis, computeServiceRatings } = require('../kpis');
 const { QUESTIONS } = require('../ratings');
 const { localToUtc, addDays, localParts, formatLocal } = require('../time');
 const { isOnline } = require('../presence');
-const { loadSettings } = require('../crm');
+const { loadSettings, targetFor } = require('../crm');
 const { parseFilters } = require('../validate');
 const { branchScope, can } = require('../access');
 const { applyExperienceFilters, applyComplaintFilters } = require('../queries');
@@ -23,7 +23,7 @@ function kpiRoutes() {
     const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date || '')) ? String(req.query.date) : localParts(new Date(), config.tz).date;
     const start = localToUtc(date, '00:00', config.tz).toISOString(), end = localToUtc(addDays(date, 1), '00:00', config.tz).toISOString();
     const scope = branchScope(req.user);
-    let exq = db.from('experiences').select('id,created_by,branch,sentiment,doctor_rating').eq('channel', 'اتصال').gte('created_at', start).lt('created_at', end);
+    let exq = db.from('experiences').select('id,created_by,branch,sentiment,doctor_rating').gte('created_at', start).lt('created_at', end);
     let cq = db.from('call_queue').select('id,status,updated_by,branch').in('status', ['لم يرد', 'مغلق', 'رفض', 'رقم خاطئ']).gte('last_attempt_at', start).lt('last_attempt_at', end);
     if (scope) { exq = exq.eq('branch', scope); cq = cq.eq('branch', scope); }
     let aq = db.from('call_queue').select('id,assigned_to').in('status', ['بانتظار الاتصال', 'لم يرد', 'مغلق']);
@@ -74,7 +74,7 @@ function kpiRoutes() {
     // otherwise it is the daily minimum of surveys.
     const staff = [...byUser.values()].map(x => {
       const own = x.assignedToday > 0;
-      const tgt = own ? x.assignedToday : target, got = own ? x.closedToday : x.done;
+      const tgt = own ? x.assignedToday : targetFor(settings, byId.get(x.id)), got = own ? x.closedToday : x.done;
       return {
         id: x.id, username: x.username, name: x.name, branch: x.branch, done: x.done, target: tgt, met: got >= tgt,
         online: isOnline(x.lastSeenAt), lastSeen: formatLocal(x.lastSeenAt, config.tz),

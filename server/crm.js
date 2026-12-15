@@ -38,7 +38,8 @@ const DEFAULT_SETTINGS = {
   rules: { nameArQuad: true, nameEnQuad: true, idNumber: true, birthDateOk: true },
   doctorMap: {},                       // CRM doctor/clinic text -> system doctor id
   lastPicks: [],                       // CRM doctors/clinics chosen last time (ticked again on the next upload)
-  lastAssignees: []                    // employees the last list was split between
+  lastAssignees: [],                   // employees the last list was split between
+  targets: { roles: {}, users: {} }    // default daily target per role and per employee (employee wins)
 };
 const SETTINGS_KEY = 'crm_settings';
 
@@ -72,7 +73,12 @@ function mergeSettings(saved) {
     for (const [k, v] of Object.entries(s.doctorMap).slice(0, 500)) if (norm(k) && (v === null || typeof v === 'string')) doctorMap[norm(k).slice(0, 120)] = v;
   }
   const strings = (v, n) => (Array.isArray(v) ? [...new Set(v.filter(x => typeof x === 'string').map(norm).filter(Boolean))].slice(0, n) : []);
+  const targets = { roles: {}, users: {} };
+  const t = s.targets && typeof s.targets === 'object' ? s.targets : {};
+  for (const [k, v] of Object.entries(t.roles || {}).slice(0, 20)) if (/^[a-z_]{2,30}$/.test(k) && Number.isInteger(+v) && +v > 0 && +v <= 500) targets.roles[k] = +v;
+  for (const [k, v] of Object.entries(t.users || {}).slice(0, 300)) if (/^[0-9a-f-]{36}$/i.test(k) && Number.isInteger(+v) && +v > 0 && +v <= 500) targets.users[k] = +v;
   return {
+    targets,
     columns,
     lastPicks: strings(s.lastPicks, 200),
     lastAssignees: strings(s.lastAssignees, 50),
@@ -82,6 +88,12 @@ function mergeSettings(saved) {
     rules,
     doctorMap
   };
+}
+
+/** An employee's daily target: her own number, else her role's, else the general daily minimum. */
+function targetFor(settings, user) {
+  const t = settings.targets || { roles: {}, users: {} };
+  return (user && t.users[user.id]) || (user && t.roles[user.role]) || settings.dailyMinPerStaff;
 }
 
 /** The client's saved settings over the defaults. */
@@ -347,6 +359,7 @@ function bookFromPayload(body) {
 }
 
 module.exports = {
+  targetFor,
   maskValue, payloadFromBook, bookFromPayload,
   mergeBooks,
   FIELDS, DEFAULT_SETTINGS, SETTINGS_KEY, ERRORS, MAX_ROWS,
