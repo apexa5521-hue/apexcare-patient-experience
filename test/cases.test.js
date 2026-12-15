@@ -400,3 +400,51 @@ test('platform owner: above the admin, invisible to the client admin, owns the o
   assert.ok(ov.totals.users > 5 && ov.totals.cases > 0 && ov.totals.openCases > 0 && ov.totals.openCases <= ov.totals.cases);
   assert.ok(ov.admins.some(a => a.username === 'u.admin') && ov.byRole.length);
 });
+
+test('department reply link: private, single use, structured reply lands on the case', async () => {
+  const e = await t.call('POST', '/api/experiences', { token: tok.staffB, body: neg(docB.id, { fileNo: 'RF-1' }) });
+  const c = caseFor('تجربة سلبية', e.body.id);
+  assert.equal((await t.call('POST', `/api/cases/${c.id}/referral`, { token: tok.officer, body: {} })).status, 403, 'managers refer');
+  assert.equal((await t.call('POST', `/api/cases/${c.id}/referral`, { token: tok.quality, body: {} })).status, 400, 'department first');
+  await t.call('POST', `/api/cases/${c.id}/plan`, { token: tok.quality, body: { department: 'خدمة العملاء' } });
+  const first = await t.call('POST', `/api/cases/${c.id}/referral`, { token: tok.quality, body: { recipient: 'رئيس خدمة العملاء' } });
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  const ref = await t.call('POST', `/api/cases/${c.id}/referral`, { token: tok.quality, body: { recipient: 'رئيس خدمة العملاء' } });
+  const token = ref.body.token;
+  assert.ok(/^[A-Za-z0-9_-]{43}$/.test(token));
+  const stored = t.db._store.tables.case_referrals.filter(x => x.case_id === c.id);
+  assert.equal(stored.length, 2);
+  assert.ok(stored.every(x => x.token_hash !== token && x.token_hash.length === 64), 'only the hash is stored');
+  assert.equal(caseFor('تجربة سلبية', e.body.id).ovr_stage, 'referral');
+
+  // the first link stopped working when the second was made; the second opens without an account
+  assert.equal((await t.call('GET', `/api/referral/${first.body.token}`)).status, 410);
+  assert.equal((await t.call('GET', '/api/referral/not-a-token')).status, 404);
+  const page = await t.call('GET', `/api/referral/${token}`);
+  assert.equal(page.status, 200, JSON.stringify(page.body));
+  assert.equal(page.body.case.fileNo, 'RF-1'); assert.equal(page.body.referral.department, 'خدمة العملاء');
+  assert.ok(c.phone && !JSON.stringify(page.body).includes(c.phone) && !/phone/i.test(JSON.stringify(page.body)), 'no phone number on the public page');
+  assert.ok(page.body.causes.length >= 5);
+
+  assert.equal((await t.call('POST', `/api/referral/${token}`, { body: { responder: 'سارة', what: 'تأخر', causes: ['سبب غير موجود'], actions: [] } })).status, 400);
+  const reply = { responder: 'سارة محمد', what: 'تأخر الرد على اتصال المريض بسبب ضغط الاتصالات', immediate: 'اتصلنا بالمريض واعتذرنا',
+    causes: ['ضغط العمل أو نقص الكادر', 'الإجراءات والسياسات'], causeDetail: 'موظفة واحدة في وقت الذروة',
+    actions: [{ action: 'إضافة موظفة في وقت الذروة', owner: 'مشرفة الاتصال', due: '2027-01-15' }], prevention: 'مراجعة الجدول أسبوعياً' };
+  const ok = await t.call('POST', `/api/referral/${token}`, { body: reply });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.equal((await t.call('POST', `/api/referral/${token}`, { body: reply })).status, 410, 'single use');
+  assert.equal((await t.call('GET', `/api/referral/${token}`)).status, 410);
+
+  const got = (await t.call('GET', `/api/cases/${c.id}`, { token: tok.quality })).body;
+  assert.equal(got.case.stage, 'reply');
+  const r0 = got.referrals[0];
+  assert.equal(r0.recipient, 'رئيس خدمة العملاء'); assert.ok(r0.repliedAt);
+  assert.deepEqual(r0.reply.causes, reply.causes); assert.equal(r0.reply.actions[0].owner, 'مشرفة الاتصال');
+  assert.ok(got.events.some(x => /رد القسم عبر الرابط/.test(x.body) && /سارة محمد/.test(x.username)));
+
+  // a closed case's link stops; cancelling needs an open link
+  const third = (await t.call('POST', `/api/cases/${c.id}/referral`, { token: tok.quality, body: {} })).body.token;
+  assert.equal((await t.call('POST', `/api/cases/${c.id}/referral/cancel`, { token: tok.quality })).status, 200);
+  assert.equal((await t.call('GET', `/api/referral/${third}`)).status, 410);
+  assert.equal((await t.call('POST', `/api/cases/${c.id}/referral/cancel`, { token: tok.quality })).status, 400);
+});

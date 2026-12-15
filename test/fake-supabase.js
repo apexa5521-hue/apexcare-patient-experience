@@ -68,6 +68,11 @@ const SCHEMA = {
     unique: [['source', 'source_id']],
     defaults: () => ({ created_at: new Date().toISOString(), updated_at: new Date().toISOString(), severity: 'متوسطة', status: 'جديدة', sentinel: false, reportable: false })
   },
+  case_referrals: {
+    cols: ['id', 'case_id', 'token_hash', 'department', 'recipient', 'created_at', 'created_by', 'expires_at', 'revoked_at', 'replied_at', 'reply'],
+    unique: ['token_hash'],
+    defaults: () => ({ created_at: new Date().toISOString() })
+  },
   case_events: {
     cols: ['id', 'case_id', 'at', 'username', 'type', 'outcome', 'body'],
     unique: [],
@@ -130,6 +135,7 @@ class Query {
   lte(c, v) { return this._f('lte', c, v); }
   ilike(c, v) { return this._f('ilike', c, v); }
   in(c, v) { return this._f('in', c, v); }
+  is(c, v) { return this._f('is', c, v); }
   // PostgREST or(): only the forms the app uses, «col.is.null» and «col.eq.value», comma-separated.
   or(expr) {
     const parts = String(expr).split(',').map(p => { const [col, op, ...rest] = p.split('.'); return { col, op, val: rest.join('.') }; });
@@ -164,6 +170,7 @@ class Query {
         case 'lt': return v !== null && v !== undefined && v < val;
         case 'lte': return v !== null && v !== undefined && v <= val;
         case 'in': return val.includes(v);
+        case 'is': return val === null ? v === null || v === undefined : v === val;
         case 'or': return val.some(p => (p.op === 'is' && p.val === 'null' ? row[p.col] === null || row[p.col] === undefined : p.op === 'eq' && String(row[p.col]) === p.val));
         case 'ilike': {
           const re = new RegExp('^' + String(val).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*').replace(/_/g, '.') + '$', 'i');

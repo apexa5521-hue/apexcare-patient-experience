@@ -227,6 +227,22 @@ create index if not exists cases_assigned_idx on cases(assigned_to);
 create index if not exists cases_created_idx on cases(created_at);
 
 -- Timeline of a case: notes, contact attempts and their outcome, status changes, assignment, approval.
+-- A case referred to its department through a private link; only the token's hash is kept.
+create table if not exists case_referrals (
+  id uuid primary key default gen_random_uuid(),
+  case_id uuid not null references cases(id) on delete cascade,
+  token_hash text unique not null,
+  department text,
+  recipient text check (char_length(recipient) <= 80),
+  created_at timestamptz not null default now(),
+  created_by text,
+  expires_at timestamptz not null,
+  revoked_at timestamptz,
+  replied_at timestamptz,
+  reply jsonb                      -- responder, what, immediate, causes, causeDetail, actions, prevention
+);
+create index if not exists case_referrals_case_idx on case_referrals(case_id);
+
 create table if not exists case_events (
   id bigserial primary key,
   case_id uuid not null references cases(id) on delete cascade,
@@ -285,6 +301,7 @@ alter table app_settings enable row level security;
 alter table crm_quality_runs enable row level security;
 alter table cases enable row level security;
 alter table case_events enable row level security;
+alter table case_referrals enable row level security;
 alter table service_ratings enable row level security;
 -- No policies are created on purpose (anon/authenticated get nothing).
 

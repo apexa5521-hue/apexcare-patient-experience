@@ -29,6 +29,7 @@ const callRoutes = require('./routes/calls');
 const crmRoutes = require('./routes/crm');
 const caseRoutes = require('./routes/cases');
 const ownerRoutes = require('./routes/owner');
+const { referralRoutes } = require('./referrals');
 const { reviewRoutes, googleRoutes, googleCallback } = require('./routes/reviews');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -107,6 +108,8 @@ function createApp({ db, config, http = fetch }) {
   });
   // The client's name and the platform name, for the login page and messages (no secrets in it).
   app.get('/api/org', async (_req, res) => res.json({ ok: true, org: publicOrg(await loadOrg(db)) }));
+  // A department's reply to a referral: public, the private link's token is the key.
+  app.use('/api/referral', referralRoutes());
   app.use('/api/auth', authRoutes());
   app.use('/api/webhooks', webhookRoutes());
   app.use('/api/google', googleCallback());

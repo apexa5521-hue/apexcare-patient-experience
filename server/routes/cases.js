@@ -10,6 +10,7 @@ const C = require('../cases');
 const { QUESTIONS } = require('../ratings');
 const R = require('../risk');
 const { loadOrg } = require('../org');
+const REF = require('../referrals');
 
 const LIST_LIMIT = 500;
 
@@ -204,9 +205,10 @@ function caseRoutes() {
   r.get('/:id', async (req, res) => {
     const { db, config } = req.ctx;
     const c = await loadCase(req, req.params.id);
-    const [events, names] = await Promise.all([
+    const [events, names, referrals] = await Promise.all([
       must(db.from('case_events').select('*').eq('case_id', c.id).order('at').order('id')),
-      lookupNames(db)
+      lookupNames(db),
+      must(db.from('case_referrals').select('*').eq('case_id', c.id).order('created_at', { ascending: false }))
     ]);
     let detail = null, channels = null;
     if (c.source === 'تجربة سلبية') {
@@ -230,6 +232,7 @@ function caseRoutes() {
       ok: true,
       case: mapCase(c, req.user, { tz: config.tz, ...names, channels }),
       detail,
+      referrals: referrals.map(x => REF.mapReferral(x, config.tz)),
       events: events.map(e => ({ id: e.id, at: formatLocal(e.at, config.tz), username: e.username, type: e.type, outcome: e.outcome || '', body: e.body || '' })),
       can: {
         act: can(req.user, 'handleCases') && c.status !== 'مغلقة',
@@ -328,6 +331,31 @@ function caseRoutes() {
     if (c.status === 'جديدة') patch.status = 'قيد المعالجة';
     await update(req, c, patch);
     await C.addEvent(req.ctx.db, c.id, req.user.username, 'ملاحظة', { body: `المرحلة: ${R.STAGES.find(s => s.key === stage).ar}${extra}${note ? ` — ${note}` : ''}` });
+    res.json({ ok: true });
+  });
+
+  // Referral to the department through a private link (no account needed). Returns the token once; only its hash is kept.
+  r.post('/:id/referral', requirePerm('assignCases'), async (req, res) => {
+    const c = await loadCase(req, req.params.id);
+    assertBranch(req.user, c.branch);
+    if (c.status === 'مغلقة') throw new UserError('الحالة مغلقة. أعد فتحها أولاً');
+    const recipient = String((req.body || {}).recipient || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    const { token, due } = await REF.createReferral(req, c, { recipient });
+    const patch = { ovr_stage: 'referral', reply_due_at: due.toISOString() };
+    if (c.status === 'جديدة') patch.status = 'قيد المعالجة';
+    await update(req, c, patch);
+    await C.addEvent(req.ctx.db, c.id, req.user.username, 'ملاحظة', {
+      body: `أُحيلت للقسم ${c.department} برابط الرد${recipient ? ` إلى ${recipient}` : ''} · الرد مطلوب قبل ${formatLocal(due, req.ctx.config.tz)}`
+    });
+    res.json({ ok: true, token, replyDueAt: formatLocal(due, req.ctx.config.tz) });
+  });
+  r.post('/:id/referral/cancel', requirePerm('assignCases'), async (req, res) => {
+    const c = await loadCase(req, req.params.id);
+    assertBranch(req.user, c.branch);
+    const rows = await must(req.ctx.db.from('case_referrals').update({ revoked_at: new Date().toISOString() })
+      .eq('case_id', c.id).is('replied_at', null).is('revoked_at', null).select('id'));
+    if (!rows.length) throw new UserError('لا يوجد رابط مفتوح');
+    await C.addEvent(req.ctx.db, c.id, req.user.username, 'ملاحظة', { body: 'أُلغي رابط رد القسم' });
     res.json({ ok: true });
   });
 
