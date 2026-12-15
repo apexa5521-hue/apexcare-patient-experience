@@ -24,9 +24,11 @@ async function lookupNames(db) {
   return { users, userById: new Map(users.map(u => [u.id, u])), doctorNames: new Map(doctors.map(d => [d.id, d.name])) };
 }
 
-function mapCase(c, user, { tz, userById, doctorNames }) {
+function mapCase(c, user, { tz, userById, doctorNames, channels }) {
   const a = c.assigned_to ? userById.get(c.assigned_to) : null;
+  const route = C.routeOf(c, channels && channels.get(String(c.source_id)));
   return {
+    route, routeLabel: C.ROUTES[route],
     id: c.id, source: c.source, sourceId: c.source_id, createdAt: formatLocal(c.created_at, tz),
     branch: c.branch || '', doctorId: c.doctor_id, doctor: (c.doctor_id && doctorNames.get(c.doctor_id)) || '',
     fileNo: c.file_no || '', phone: can(user, 'fullPhones') ? c.phone || '' : maskPhone(c.phone),
@@ -105,6 +107,14 @@ function caseRoutes() {
 
     let rows = await fetchAll(() => query.order('created_at', { ascending: false }).order('id'), 5000);
     rows = rows.filter(c => visibleTo(req.user, c));
+    // How each case reaches the patient (Google publicly, the rest by phone), with counts for the chips.
+    const channels = await C.experienceChannels(db, rows);
+    const routeCounts = Object.fromEntries(Object.keys(C.ROUTES).map(k => [k, 0]));
+    rows.forEach(c => { if (c.status !== 'مغلقة' || status !== 'open') routeCounts[C.routeOf(c, channels.get(String(c.source_id)))]++; });
+    if (q.route) {
+      if (!C.ROUTES[q.route]) throw new UserError('قيمة فلتر غير صالحة');
+      rows = rows.filter(c => C.routeOf(c, channels.get(String(c.source_id))) === q.route);
+    }
     const counts = {
       open: rows.filter(c => c.status !== 'مغلقة').length,
       unassigned: rows.filter(c => c.status !== 'مغلقة' && !c.assigned_to).length,
@@ -121,7 +131,8 @@ function caseRoutes() {
     rows.sort((a, b) => (isOverdue(b) - isOverdue(a)) || ((a.status === 'مغلقة') - (b.status === 'مغلقة')) ||
       (sevRank[a.severity] - sevRank[b.severity]) || String(a.created_at).localeCompare(String(b.created_at)));
     const names = await lookupNames(db);
-    res.json({ ok: true, counts, total: rows.length, rows: rows.slice(0, LIST_LIMIT).map(c => mapCase(c, req.user, { tz: config.tz, ...names })) });
+    res.json({ ok: true, counts, routeCounts, routes: C.ROUTES, total: rows.length,
+      rows: rows.slice(0, LIST_LIMIT).map(c => mapCase(c, req.user, { tz: config.tz, ...names, channels })) });
   });
 
   /** People a case can be assigned to (within the caller's branch scope). */
@@ -197,9 +208,10 @@ function caseRoutes() {
       must(db.from('case_events').select('*').eq('case_id', c.id).order('at').order('id')),
       lookupNames(db)
     ]);
-    let detail = null;
+    let detail = null, channels = null;
     if (c.source === 'تجربة سلبية') {
       const e = await must(db.from('experiences').select('visit_at,visit_type,channel,booking_rating,reception_rating,plan_explained,doctor_rating,general_note,category').eq('id', c.source_id).maybeSingle());
+      if (e) channels = new Map([[String(c.source_id), e.channel]]);
       if (e) detail = { visitAt: formatLocal(e.visit_at, config.tz), visitType: e.visit_type, channel: e.channel, bookingRating: e.booking_rating,
         receptionRating: e.reception_rating, planExplained: e.plan_explained, doctorRating: e.doctor_rating, note: e.general_note || '' };
     } else if (c.source === 'شكوى') {
@@ -210,12 +222,13 @@ function caseRoutes() {
       if (x) detail = { at: formatLocal(x.created_at, config.tz), visitAt: formatLocal(x.visit_at, config.tz), comment: x.comment || '',
         answers: QUESTIONS.map(q => ({ label: q.label, score: x[q.key] })) };
     } else if (c.source === 'تقييم قوقل') {
-      const g = await must(db.from('google_reviews').select('rating,comment,reply,created_at').eq('id', c.source_id).maybeSingle());
-      if (g) detail = { rating: g.rating, text: g.comment || '', reply: g.reply || '', at: formatLocal(g.created_at, config.tz) };
+      const g = await must(db.from('google_reviews').select('id,rating,comment,reply,replied_at,handled_by,created_at').eq('id', c.source_id).maybeSingle());
+      if (g) detail = { reviewId: g.id, rating: g.rating, text: g.comment || '', reply: g.reply || '', repliedAt: formatLocal(g.replied_at, config.tz),
+        repliedBy: g.reply ? g.handled_by || '' : '', at: formatLocal(g.created_at, config.tz) };
     }
     res.json({
       ok: true,
-      case: mapCase(c, req.user, { tz: config.tz, ...names }),
+      case: mapCase(c, req.user, { tz: config.tz, ...names, channels }),
       detail,
       events: events.map(e => ({ id: e.id, at: formatLocal(e.at, config.tz), username: e.username, type: e.type, outcome: e.outcome || '', body: e.body || '' })),
       can: {

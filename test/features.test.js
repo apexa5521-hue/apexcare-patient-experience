@@ -289,6 +289,19 @@ test('google: full flow — connect, map locations, sync without reviewer names,
   assert.equal(put.url, `https://mybusiness.googleapis.com/v4/${LOC_B}/reviews/r1/reply`);
   assert.match(put.auth, /^Bearer at-/);
   assert.equal(stored.find(r => r.id === 'r1').reply, 'نعتذر عن التأخير، تواصلنا معك');
+  // the public reply shows on the review's follow-up case: logged, first response, in progress
+  const gc = t.db._store.tables.cases.find(c => c.source === 'تقييم قوقل' && c.source_id === 'r1');
+  assert.equal(rep.body.caseId, gc.id);
+  assert.ok(gc.first_response_at); assert.equal(gc.status, 'قيد المعالجة');
+  const det = (await t.call('GET', `/api/cases/${gc.id}`, { token: adminToken })).body;
+  assert.equal(det.case.route, 'google'); assert.equal(det.case.routeLabel, 'قوقل ماب');
+  assert.equal(det.detail.reply, 'نعتذر عن التأخير، تواصلنا معك'); assert.ok(det.detail.repliedAt); assert.equal(det.detail.repliedBy, det.events.at(-1).username);
+  assert.ok(det.events.some(e => e.outcome === 'رد على قوقل'));
+  // the follow-up list splits cases by how they reach the patient
+  const g = (await t.call('GET', '/api/cases?route=google&status=all', { token: adminToken })).body;
+  assert.ok(g.rows.length && g.rows.every(r => r.route === 'google'));
+  assert.ok(g.routeCounts.google >= 1);
+  assert.equal((await t.call('GET', '/api/cases?route=fax', { token: adminToken })).status, 400);
 });
 
 test('google: a project without API approval gets a clear Arabic message', async () => {

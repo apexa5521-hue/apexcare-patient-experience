@@ -1601,7 +1601,25 @@ window.PE_DICT = {
 "اكتب ملاحظة القرار": "Write the decision note",
 "اختر المرحلة": "Choose the stage",
 "اختر مستوى الضرر": "Choose the harm level",
-"رد القسم مطلوب خلال يومي عمل من الإحالة. إذا لم تكن الجودة راضية عن الرد تُرفع للمدير الطبي لتشكيل لجنة لتحليل السبب الجذري.": "The department's reply is due within 2 working days of referral. If quality is not satisfied with the reply, it goes to the medical director to form a root-cause committee."
+"رد القسم مطلوب خلال يومي عمل من الإحالة. إذا لم تكن الجودة راضية عن الرد تُرفع للمدير الطبي لتشكيل لجنة لتحليل السبب الجذري.": "The department's reply is due within 2 working days of referral. If quality is not satisfied with the reply, it goes to the medical director to form a root-cause committee.",
+"كل المصادر": "All sources",
+"باركود": "Barcode",
+"رد علني": "public reply",
+"بالجوال": "by phone",
+"التواصل:": "Contact:",
+"الرد على قوقل ماب": "Reply on Google Maps",
+"تقييم قوقل لا يصلنا معه رقم جوال، فالتعامل معه بالرد العلني على قوقل ماب.": "A Google review comes with no phone number, so it is handled with a public reply on Google Maps.",
+"نص الرد (يظهر للجميع على قوقل باسم الجهة)": "Reply text (public on Google, in the organisation's name)",
+"↻ اقتراح آخر": "↻ Another suggestion",
+"رد مقترح حسب التقييم ومحتواه. عدّله قبل النشر إن احتجت.": "Suggested from the rating and its content. Edit before posting if needed.",
+"نشر الرد على قوقل": "Post reply on Google",
+"✓ تم الرد على قوقل ماب": "✓ Replied on Google Maps",
+"✓ تم الرد على قوقل": "✓ Replied on Google",
+"لم يُرد عليه بعد.": "Not replied yet.",
+"سيُنشر الرد علناً على قوقل ماب. متابعة؟": "The reply will be posted publicly on Google Maps. Continue?",
+"تم الرد على قوقل": "Replied on Google",
+"رقم التواصل للرد على قوقل": "Contact number for Google replies",
+"يُذكر في الرد المقترح على التقييمات المنخفضة": "Given in the suggested reply to low ratings"
 }
 ;
 

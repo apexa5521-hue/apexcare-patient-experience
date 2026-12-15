@@ -9,8 +9,29 @@ const { must } = require('./db');
 const SOURCES = ['شكوى', 'تجربة سلبية', 'تقييم خدمة', 'تقييم قوقل'];
 const CASE_STATUSES = ['جديدة', 'قيد المعالجة', 'بانتظار المريض', 'بانتظار الاعتماد', 'مغلقة'];
 const OPEN_STATUSES = CASE_STATUSES.filter(s => s !== 'مغلقة');
-const CLOSE_REASONS = ['تم الحل', 'تم الاعتذار والتوضيح', 'إجراء تصحيحي / تعويض', 'تعذّر التواصل', 'غير مبررة', 'مكررة', 'تقييم قديم'];
+const CLOSE_REASONS = ['تم الحل', 'تم الاعتذار والتوضيح', 'إجراء تصحيحي / تعويض', 'تعذّر التواصل', 'غير مبررة', 'مكررة', 'تقييم قديم', 'تم الرد على قوقل'];
 const CONTACT_OUTCOMES = ['تم التواصل', 'لم يرد', 'مشغول / مغلق', 'رقم خاطئ', 'طلب معاودة الاتصال', 'أُرسلت رسالة'];
+// How a case reaches the patient. Google reviews are answered publicly on Google; every other source has a phone number.
+const ROUTES = {
+  google: 'قوقل ماب', barcode: 'باركود', call: 'اتصال', visit: 'حضوري', complaint: 'شكوى'
+};
+/** Route of a case: from its source, and for an experience from the channel it was recorded on. */
+function routeOf(c, channel) {
+  if (c.source === 'تقييم قوقل') return 'google';
+  if (c.source === 'تقييم خدمة') return 'barcode';
+  if (c.source === 'شكوى') return 'complaint';
+  return channel === 'اتصال' ? 'call' : 'visit';
+}
+/** experience id -> channel, for the experience cases in `rows`. */
+async function experienceChannels(db, rows) {
+  const ids = [...new Set(rows.filter(c => c.source === 'تجربة سلبية').map(c => c.source_id))];
+  const map = new Map();
+  for (let i = 0; i < ids.length; i += 200) {
+    const part = await must(db.from('experiences').select('id,channel').in('id', ids.slice(i, i + 200)));
+    part.forEach(e => map.set(String(e.id), e.channel));
+  }
+  return map;
+}
 const SLA_HOURS = { 'عالية': 24, 'متوسطة': 48, 'بسيطة': 72 };
 
 // Departments a case can be given to. The admin edits the list (app_settings); these are the defaults.
@@ -81,7 +102,7 @@ async function caseIdsFor(db, source, ids) {
 
 module.exports = {
   DEPARTMENTS_KEY, DEFAULT_DEPARTMENTS, cleanDepartments, loadDepartments,
-  caseIdsFor,
+  caseIdsFor, ROUTES, routeOf, experienceChannels,
   SOURCES, CASE_STATUSES, OPEN_STATUSES, CLOSE_REASONS, CONTACT_OUTCOMES, SLA_HOURS,
   dueAt, openCases, addEvent, syncSource
 };

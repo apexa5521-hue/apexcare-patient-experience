@@ -31,6 +31,12 @@ function seed(db) {
   const mk = (username, name, role, branch = null) => ({ id: crypto.randomUUID(), username, name, role, branch,
     password_hash: bcrypt.hashSync('Role-Pass-1', 4), active: true, must_change: false, created_at: new Date().toISOString(), last_login: null });
   t.app_users.push(mk('officer', 'نورة المتابعة', 'case_officer'), mk('ceo', 'المدير التنفيذي', 'executive'), mk('bm.b', 'مدير بريدة', 'branch_manager', 'بريدة'), mk('owner', 'مالك المنصة', 'owner'));
+  // A low Google review with its follow-up case (answered publicly, no phone).
+  const gAt = new Date(Date.now() - 2 * 86400000).toISOString();
+  t.google_reviews.push({ id: 'g-low', location: 'accounts/1/locations/1', branch: 'بريدة', rating: 1, comment: 'انتظرت ساعة كاملة والاستقبال ما ردوا على الجوال',
+    created_at: gAt, status: 'جديد', fetched_at: gAt });
+  t.cases.push({ id: crypto.randomUUID(), created_at: gAt, updated_at: gAt, source: 'تقييم قوقل', source_id: 'g-low', branch: 'بريدة', severity: 'عالية',
+    status: 'جديدة', summary: 'انتظرت ساعة كاملة والاستقبال ما ردوا على الجوال', due_at: new Date(Date.now() + 86400000).toISOString(), sentinel: false, reportable: false });
   // Some history so the KPI charts have shape.
   const sentiments = ['إيجابية', 'إيجابية', 'إيجابية', 'محايدة', 'سلبية'];
   const cats = ['وقت الانتظار', 'تأخر الموعد', 'أسلوب التعامل', 'التكلفة والأسعار'];
@@ -294,13 +300,33 @@ async function run() {
       assert.equal(db._store.tables.experiences.find(e => e.id === call.experience_id).channel, 'اتصال');
 
       await page.click('#tabs button[data-tab=reviews]');
-      await page.waitForSelector('#revSetup:not(.hidden) .setup');
-      await shot('13-reviews-setup');
+      await page.waitForSelector('#revList [data-reply]');
+      await page.click('#revList [data-reply]');
+      await page.waitForSelector('#repText');
+      assert.match(await page.inputValue('#repText'), /نعتذر|نأسف/, 'the Google reply opens with a suggestion');
+      await shot('13-reviews-reply');
+      await page.click('#modalBody [data-close]');
       await noHScroll('reviews');
 
       assert.equal(await page.isVisible('#tabs button[data-tab=owner]'), false, 'the system admin never sees the owner page');
       // Follow-up: the negative experience recorded above opened a case; handle it end to end.
       await page.click('#tabs button[data-tab=cases]');
+      await page.waitForSelector('#caseList .case-card');
+      // Google cases are answered publicly: a reply box with a suggested reply, no call / WhatsApp.
+      await page.click('#caseRoute button[data-r=google]');
+      await page.waitForSelector('#caseList .case-card:has-text("قوقل ماب")');
+      assert.equal(await page.locator('#caseList .case-card').count(), 1, 'only the Google case');
+      await page.click('#caseList .case-card');
+      await page.waitForSelector('#gRep');
+      const first = await page.inputValue('#gRep');
+      assert.match(first, /نعتذر|نأسف/); assert.match(first, /الانتظار|الاستقبال|التواصل/);
+      assert.equal(await page.locator('#csWa').count(), 0);
+      await page.click('#gAlt');
+      assert.notEqual(await page.inputValue('#gRep'), first);
+      await page.evaluate(() => document.querySelector('.g-reply').scrollIntoView());
+      await shot('14a-google-case');
+      await page.click('#modalBody [data-close]');
+      await page.click('#caseRoute button[data-r=""]');
       await page.waitForSelector('#caseList .case-card');
       await page.click('#caseView button[data-v=none]');
       await page.waitForSelector(`#caseList .case-card:has-text("وقت الانتظار")`);

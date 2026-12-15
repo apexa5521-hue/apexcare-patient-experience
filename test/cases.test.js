@@ -337,6 +337,17 @@ test('risk matrix: impact × likelihood sets the band and the case severity; har
   assert.equal((await t.call('POST', `/api/cases/${c.id}/risk`, { token: tok.quality, body: { impact: 1, likelihood: 1, harm: 'none', sentinel: true } })).body.severity, 'عالية');
 });
 
+test('follow-up cases are split by route: phone call, in person, barcode, complaint, Google', async () => {
+  const call = await t.call('POST', '/api/experiences', { token: tok.staffB, body: neg(docB.id, { fileNo: 'RT-1', channel: 'اتصال' }) });
+  const visit = await t.call('POST', '/api/experiences', { token: tok.staffB, body: neg(docB.id, { fileNo: 'RT-2' }) });
+  const all = (await t.call('GET', '/api/cases?status=all', { token: tok.ops })).body;
+  const byId = new Map(all.rows.map(r => [r.sourceId, r]));
+  assert.equal(byId.get(call.body.id).route, 'call'); assert.equal(byId.get(visit.body.id).route, 'visit');
+  assert.ok(all.routeCounts.call >= 1 && all.routeCounts.visit >= 1);
+  const calls = (await t.call('GET', '/api/cases?route=call&status=all', { token: tok.ops })).body.rows;
+  assert.ok(calls.some(r => r.sourceId === call.body.id) && !calls.some(r => r.sourceId === visit.body.id));
+});
+
 test('incident review path: referral needs a department and gives the reply 2 working days; committee needs a decision note', async () => {
   const R = require('../server/risk');
   // Thursday 10:00 Riyadh + 2 working days with Friday off = Sunday
@@ -380,7 +391,7 @@ test('platform owner: above the admin, invisible to the client admin, owns the o
   assert.equal((await t.call('PUT', '/api/owner/org', { token: tok.admin, body: { orgName: 'x' } })).status, 403);
   const put = await t.call('PUT', '/api/owner/org', { token: otok, body: { orgName: '  مجمع  النخبة ', platformName: '', policyRef: 'OVR-01', weekendDays: [5, 6, 9] } });
   assert.equal(put.status, 200);
-  assert.deepEqual(put.body.org, { orgName: 'مجمع النخبة', platformName: 'PatieMed', policyRef: 'OVR-01', weekendDays: [5, 6] });
+  assert.deepEqual(put.body.org, { orgName: 'مجمع النخبة', platformName: 'PatieMed', policyRef: 'OVR-01', contactPhone: '', weekendDays: [5, 6] });
   const pub = (await t.call('GET', '/api/org')).body.org;
   assert.equal(pub.orgName, 'مجمع النخبة'); assert.equal(pub.weekendDays, undefined);
   assert.equal((await t.call('GET', '/api/cases/risk-reference', { token: tok.quality })).body.policyRef, 'OVR-01');

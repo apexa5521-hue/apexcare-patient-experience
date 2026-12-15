@@ -8,6 +8,7 @@ const { can, requirePerm, branchScope, assertBranch } = require('../access');
 const { formatLocal, localToUtc, addDays } = require('../time');
 const { UserError, BRANCHES, parse, parseFilters } = require('../validate');
 const G = require('../google');
+const C = require('../cases');
 
 const AUTO_SYNC_MS = 30 * 60 * 1000;
 const REVIEW_STATUSES = ['جديد', 'تمت المراجعة'];
@@ -95,7 +96,15 @@ function reviewRoutes() {
     const at = await G.postReply(req.ctx, review, comment);
     await must(db.from('google_reviews').update({ reply: comment, replied_at: at, status: 'تمت المراجعة', handled_by: req.user.username }).eq('id', review.id));
     await audit(db, req.user.username, 'review_reply', review.id);
-    res.json({ ok: true });
+    const c = await must(db.from('cases').select('id,status,first_response_at').eq('source', 'تقييم قوقل').eq('source_id', review.id).maybeSingle());
+    if (c) {
+      const patch = { updated_at: new Date().toISOString() };
+      if (!c.first_response_at) patch.first_response_at = at || new Date().toISOString();
+      if (c.status === 'جديدة') patch.status = 'قيد المعالجة';
+      await must(db.from('cases').update(patch).eq('id', c.id));
+      await C.addEvent(db, c.id, req.user.username, 'رسالة', { outcome: 'رد على قوقل', body: comment });
+    }
+    res.json({ ok: true, caseId: c ? c.id : null });
   });
 
   r.post('/sync', requirePerm('handleCases'), async (req, res) => {

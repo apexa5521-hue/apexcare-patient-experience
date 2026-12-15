@@ -10,6 +10,7 @@ const DEFAULT_ORG = {
   orgName: '',               // e.g. the clinic group's name, shown in messages to patients
   platformName: 'PatieMed',  // product name on the login page and the tab title
   policyRef: '',             // the client's own incident/OVR policy number, shown with the risk matrix
+  contactPhone: '',          // public number given in replies to Google reviews
   weekendDays: [5]           // days off for "working days" (0 = Sunday … 6 = Saturday); Friday by default
 };
 
@@ -22,6 +23,7 @@ function cleanOrg(v) {
     orgName: text(o.orgName, 80),
     platformName: text(o.platformName, 40) || DEFAULT_ORG.platformName,
     policyRef: text(o.policyRef, 120),
+    contactPhone: text(o.contactPhone, 30).replace(/[^0-9+ -]/g, ''),
     weekendDays: days.length < 7 ? days : DEFAULT_ORG.weekendDays
   };
 }
@@ -49,6 +51,6 @@ async function saveOrg(db, value) {
 }
 
 /** What any visitor may see (the login page needs it before sign-in). */
-const publicOrg = o => ({ orgName: o.orgName, platformName: o.platformName, policyRef: o.policyRef });
+const publicOrg = o => ({ orgName: o.orgName, platformName: o.platformName, policyRef: o.policyRef, contactPhone: o.contactPhone });
 
 module.exports = { ORG_KEY, DEFAULT_ORG, cleanOrg, loadOrg, saveOrg, publicOrg };
