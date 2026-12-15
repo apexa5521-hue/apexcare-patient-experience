@@ -298,6 +298,7 @@ async function run() {
       await shot('13-reviews-setup');
       await noHScroll('reviews');
 
+      assert.equal(await page.isVisible('#tabs button[data-tab=owner]'), false, 'the system admin never sees the owner page');
       // Follow-up: the negative experience recorded above opened a case; handle it end to end.
       await page.click('#tabs button[data-tab=cases]');
       await page.waitForSelector('#caseList .case-card');
