@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#eef9ff">
 <script nonce="__CSP_NONCE__">(function(){try{var t=localStorage.getItem('pe_theme');if(t!=='dark'&&t!=='light')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t;}catch(e){}})();</script>
-<script src="/i18n.js?v=10" nonce="__CSP_NONCE__"></script>
+<script src="/i18n.js?v=11" nonce="__CSP_NONCE__"></script>
 <title>PatieMed | Patient Experience & Satisfaction</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -2309,6 +2309,9 @@ function startCallSurvey(c, { inline = false } = {}) {
 /* ---------- filters ---------- */
 function periodRange(p) {
   const n = riyadhNow();
+  if (p === 'today') return [n.date, n.date];
+  if (p === 'yesterday') return [ymd(n.y, n.m, n.d - 1), ymd(n.y, n.m, n.d - 1)];
+  if (p === 'week') return [ymd(n.y, n.m, n.d - 6), n.date];
   if (p === 'month') return [ymd(n.y, n.m, 1), n.date];
   if (p === 'last') return [ymd(n.y, n.m - 1, 1), ymd(n.y, n.m, 0)];
   if (p === 'q') return [ymd(n.y, n.m - 2, 1), n.date];
@@ -2318,7 +2321,7 @@ function periodRange(p) {
 function filterForm(sel, fields, onApply) {
   const docs = S.lk.doctors.map(d => [d.id, d.name]);
   const F = {
-    period: `<div class="field"><label>فترة سريعة</label><select data-k="_period"><option value="">مخصصة</option><option value="month">هذا الشهر</option><option value="last">الشهر الماضي</option><option value="q">آخر 3 أشهر</option><option value="year">هذه السنة</option></select></div>`,
+    period: `<div class="field"><label>فترة سريعة</label><select data-k="_period"><option value="">مخصصة</option><option value="today">اليوم</option><option value="yesterday">أمس</option><option value="week">آخر 7 أيام</option><option value="month">هذا الشهر</option><option value="last">الشهر الماضي</option><option value="q">آخر 3 أشهر</option><option value="year">هذه السنة</option></select></div>`,
     from: `<div class="field"><label>من تاريخ</label><input type="date" data-k="from"></div>`,
     to: `<div class="field"><label>إلى تاريخ</label><input type="date" data-k="to"></div>`,
     timeFrom: `<div class="field"><label>من الساعة</label><input type="time" data-k="timeFrom"></div>`,
@@ -2337,13 +2340,16 @@ function filterForm(sel, fields, onApply) {
     severity: `<div class="field"><label>الخطورة</label><select data-k="severity">${opt(S.lk.severities, 'الكل')}</select></div>`,
     revStatus: `<div class="field"><label>المتابعة</label><select data-k="status"><option value="">الكل</option><option>جديد</option><option>تمت المراجعة</option></select></div>`,
     status: `<div class="field"><label>الحالة</label><select data-k="status">${opt(S.lk.statuses, 'الكل')}</select></div>`,
+    dateBy: `<div class="field"><label>التاريخ حسب</label><select data-k="dateBy"><option value="recorded">تاريخ التسجيل</option><option value="visit">تاريخ الزيارة</option></select></div>`,
+    createdBy: `<div class="field"><label>سجّلتها</label><select data-k="createdBy"><option value="">الكل</option></select></div>`,
     fileNo: `<div class="field"><label>رقم الملف</label><input type="search" class="ltr" data-k="fileNo" placeholder="بحث جزئي"></div>`
   };
   const form = $(sel);
   form.innerHTML = fields.map(f => F[f]).join('') +
     `<div class="actions"><button class="btn sm" type="submit">تطبيق</button><button class="btn sm ghost" type="reset">مسح</button></div>`;
   const per = $('[data-k=_period]', form);
-  if (per) per.onchange = () => { const [a, b] = periodRange(per.value); $('[data-k=from]', form).value = a; $('[data-k=to]', form).value = b; };
+  // A quick period fills both dates and applies straight away.
+  if (per) per.onchange = () => { const [a, b] = periodRange(per.value); $('[data-k=from]', form).value = a; $('[data-k=to]', form).value = b; busy(null, onApply); };
   $$('[data-k=from],[data-k=to]', form).forEach(i => i.addEventListener('input', () => { if (per) per.value = ''; }));
   form.onsubmit = e => { e.preventDefault(); busy(e.submitter, onApply); };
   form.onreset = () => setTimeout(() => busy(null, onApply), 0);
@@ -2352,7 +2358,7 @@ function readFilters(sel) {
   const o = {}; $$(`${sel} [data-k]`).forEach(el => { if (el.value && el.dataset.k[0] !== '_') o[el.dataset.k] = el.value.trim(); }); return o;
 }
 function buildFilters() {
-  filterForm('#logFilters', ['period', 'from', 'to', 'timeFrom', 'timeTo', 'branch', 'doctorId', 'sentiment', 'visitType', 'channel', 'fileNo'], loadLog);
+  filterForm('#logFilters', ['period', 'dateBy', 'from', 'to', ...(has('viewAllExperiences') ? ['createdBy'] : []), 'branch', 'doctorId', 'sentiment', 'visitType', 'channel', 'timeFrom', 'timeTo', 'fileNo'], loadLog);
   filterForm('#caseFilters', ['caseStatus', 'source', ...(S.user.scope ? [] : ['branch']), 'severity', 'from', 'to', 'fileNo'], loadCases);
   filterForm('#callFilters', ['callStatus', ...(has('importCalls') ? ['assignee'] : []), 'from', 'to', 'branch', 'fileNo'], loadCalls);
   filterForm('#revFilters', ['period', 'from', 'to', 'branch', 'rating', 'replied', 'revStatus'], loadReviews);
@@ -2368,14 +2374,21 @@ function loadingTable(sel, cols = 6) {
 async function loadLog() {
   loadingTable('#logTable');
   try {
-    const r = await api('GET', `/experiences${qs(readFilters('#logFilters'))}`);
+    const fl = readFilters('#logFilters');
+    const r = await api('GET', `/experiences${qs(fl)}`);
     S.ex = r.rows;
     const adm = has('viewAllExperiences');
+    const who = $('#logFilters [data-k=createdBy]');
+    if (who && r.recorders) {
+      const cur = who.value;
+      who.innerHTML = '<option value="">الكل</option>' + r.recorders.map(u => `<option value="${esc(u.id)}" ${u.id === cur ? 'selected' : ''}>${esc(u.name)}</option>`).join('');
+    }
     $('#logScope').textContent = adm ? (S.user.scope ? `تجارب فرع ${S.user.scope}` : 'كل التجارب المسجّلة') : 'التجارب التي سجّلتها أنت فقط';
-    $('#logCount').textContent = r.total ? `${n0(r.total)} تجربة${r.total > r.rows.length ? ` · يُعرض أحدث ${n0(r.rows.length)}` : ''}` : '';
+    const range = fl.from || fl.to ? ` · ${fl.dateBy === 'visit' ? 'حسب تاريخ الزيارة' : 'حسب تاريخ التسجيل'}: ${fl.from || '…'} → ${fl.to || '…'}` : '';
+    $('#logCount').textContent = (r.total ? `${n0(r.total)} تجربة${r.total > r.rows.length ? ` · يُعرض أحدث ${n0(r.rows.length)}` : ''}` : 'لا توجد تجارب') + range;
     $('#logTable').innerHTML = r.rows.length ? `<thead><tr><th>الزيارة</th><th>وقت التسجيل</th><th>رقم الملف</th><th>الجوال</th><th>الطبيب</th><th>الفرع</th><th>النوع</th><th>الطريقة</th>
       <th>الحجز</th><th>الاستقبال</th><th>الطبيب ★</th><th>وضوح الخطة</th><th>التجربة</th><th>التصنيف</th><th>الخطورة</th><th>المتابعة</th><th>ملاحظة</th>${adm ? '<th>بواسطة</th>' : ''}<th></th></tr></thead><tbody>` +
-      r.rows.map(x => `<tr><td class="num ltr">${esc(x.visitAt)}</td><td class="num ltr">${esc(x.recordedAt)}</td><td class="ltr">${esc(x.fileNo)}</td><td class="ltr num">${esc(x.phone)}</td><td>${esc(x.doctor)}</td><td>${esc(x.branch)}</td><td>${esc(x.visitType)}</td><td>${x.channel === 'اتصال' ? '<span class="pill p-open">اتصال</span>' : '<span class="pill p-off">حضوري</span>'}</td>
+      r.rows.map(x => `<tr><td class="num ltr">${esc(x.visitAt)}</td><td class="num ltr">${esc(x.recordedAt)}</td><td class="ltr">${esc(x.fileNo)}</td><td class="ltr num">${esc(x.phone)}</td><td>${esc(x.doctor)}</td><td>${esc(x.branch)}</td><td>${esc(x.visitType)}</td><td>${x.channel === 'اتصال' ? '<span class="pill p-open">اتصال</span>' : x.channel === 'تقييم ذاتي' ? '<span class="pill p-info">تقييم ذاتي</span>' : '<span class="pill p-off">حضوري</span>'}</td>
         <td>${rChip(x.bookingRating)}</td><td>${rChip(x.receptionRating)}</td><td>${rChip(x.doctorRating)}</td><td>${planPill(x.planExplained)}</td>
         <td>${sentPill(x.sentiment)}</td><td>${esc(x.category)}</td><td>${sevPill(x.severity)}</td>
         <td>${stPill(x.followUp)}${x.caseId && has('viewCases') ? ` <button class="btn quiet sm" type="button" data-case="${esc(x.caseId)}">الحالة</button>` : ''}</td>

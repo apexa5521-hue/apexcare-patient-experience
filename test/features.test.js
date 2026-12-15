@@ -384,3 +384,19 @@ test('patient self-survey on an iPad: no doctor questions while waiting; kept as
   const k = await t.call('GET', '/api/kpis', { token: adminToken });
   assert.equal(k.status, 200);
 });
+
+test('log by recording date: an experience recorded today for an older visit shows under today; filter by who recorded it', async () => {
+  const { localParts } = require('../server/time');
+  const today = localParts(new Date(), 'Asia/Riyadh').date;
+  const r = await t.call('POST', '/api/experiences', { token: staffToken, body: experience(doc.id, { fileNo: 'RD-1', visitDate: '2026-03-02', visitTime: '09:00' }) });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  const byRec = (await t.call('GET', `/api/experiences?dateBy=recorded&from=${today}&to=${today}`, { token: adminToken })).body;
+  assert.ok(byRec.rows.some(x => x.fileNo === 'RD-1'), 'recorded today → listed under today');
+  const byVisit = (await t.call('GET', `/api/experiences?from=${today}&to=${today}`, { token: adminToken })).body;
+  assert.ok(!byVisit.rows.some(x => x.fileNo === 'RD-1'), 'its visit is not today');
+  const staffId = t.db._store.tables.experiences.find(e => e.id === r.body.id).created_by;
+  const mine = (await t.call('GET', `/api/experiences?dateBy=recorded&from=${today}&to=${today}&createdBy=${staffId}`, { token: adminToken })).body;
+  assert.ok(mine.rows.length && mine.rows.every(x => t.db._store.tables.experiences.find(e => e.id === x.id).created_by === staffId));
+  assert.ok(byRec.recorders.some(u => u.id === staffId), 'the employee filter lists who records');
+  assert.equal((await t.call('GET', '/api/experiences?dateBy=bogus', { token: adminToken })).status, 400);
+});

@@ -1411,7 +1411,14 @@ window.PE_DICT = {
 "غيّر العمود إذا المثال غلط.": "Change the column if the example is wrong.",
 "مثال:": "Example:",
 "اختر عموده من «الأعمدة المقروءة» أعلاه.": "Choose its column under «Columns read» above.",
-"ما لقيت أرقام ملفات في العمود المختار. اختر عمود «رقم الملف» الصحيح من «الأعمدة المقروءة» أعلاه (انظر المثال).": "No file numbers in the chosen column. Choose the right «File number» column under «Columns read» above (see the example)."
+"ما لقيت أرقام ملفات في العمود المختار. اختر عمود «رقم الملف» الصحيح من «الأعمدة المقروءة» أعلاه (انظر المثال).": "No file numbers in the chosen column. Choose the right «File number» column under «Columns read» above (see the example).",
+"التاريخ حسب": "Date by",
+"تاريخ التسجيل": "Recorded date",
+"سجّلتها": "Recorded by",
+"أمس": "Yesterday",
+"آخر 7 أيام": "Last 7 days",
+"حسب تاريخ الزيارة": "by visit date",
+"حسب تاريخ التسجيل": "by recorded date"
 }
 ;
 

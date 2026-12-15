@@ -211,6 +211,11 @@ function parseFilters(q = {}) {
   if (doc) { if (!UUID_RE.test(doc)) throw new UserError('قيمة فلتر غير صالحة'); f.doctorId = doc; }
   const file = pick('fileNo');
   if (file) f.fileNo = asciiDigits(file).replace(/[^A-Za-z0-9/-]/g, '').slice(0, 20);
+  // Which date «from/to» apply to: the visit (default) or when the experience was recorded.
+  const by = pick('dateBy');
+  if (by) { if (!['visit', 'recorded'].includes(by)) throw new UserError('قيمة فلتر غير صالحة'); f.dateBy = by; }
+  const who = pick('createdBy');
+  if (who) { if (!UUID_RE.test(who)) throw new UserError('قيمة فلتر غير صالحة'); f.createdBy = who; }
   return f;
 }
 

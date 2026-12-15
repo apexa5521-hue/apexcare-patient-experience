@@ -227,15 +227,21 @@ function experienceRoutes() {
     let q = db.from('experiences').select('*', { count: 'exact' });
     q = applyExperienceFilters(q, f, config.tz);
     if (!seeAll) q = q.eq('created_by', req.user.id);
-    const { data, count } = await must(q.order('visit_at', { ascending: false }).range(0, LIST_LIMIT - 1));
+    // Filtering by recording date lists the newest recorded first; otherwise the newest visits first.
+    const sortCol = f.dateBy === 'recorded' ? 'created_at' : 'visit_at';
+    const { data, count } = await must(q.order(sortCol, { ascending: false }).order('id').range(0, LIST_LIMIT - 1));
     const [maps, caseIds] = await Promise.all([
       nameMaps(db, seeAll),
       caseIdsFor(db, 'تجربة سلبية', data.filter(e => e.sentiment === 'سلبية').map(e => e.id))
     ]);
+    // People who record experiences, for the «الموظفة» filter (managers only).
+    const recorders = seeAll ? (await must(db.from('app_users').select('id,name,role,active')))
+      .filter(u => u.active && can(u, 'record')).map(u => ({ id: u.id, name: u.name })).sort((a, b) => a.name.localeCompare(b.name, 'ar')) : [];
     res.json({
       ok: true,
       total: count ?? data.length,
       limit: LIST_LIMIT,
+      recorders,
       rows: data.map(e => ({
         ...mapExperience(e, { admin: seeAll, fullPhone: can(req.user, 'fullPhones'), tz: config.tz, ...maps }),
         caseId: caseIds.get(e.id) || null,

@@ -13,7 +13,7 @@ function dateBounds(q, col, f, tz) {
 }
 
 function applyExperienceFilters(q, f, tz) {
-  q = dateBounds(q, 'visit_at', f, tz);
+  q = dateBounds(q, f.dateBy === 'recorded' ? 'created_at' : 'visit_at', f, tz);
   if (f.timeFrom && f.timeTo && f.timeFrom > f.timeTo) throw new UserError('وقت البداية بعد وقت النهاية');
   if (f.timeFrom) q = q.gte('visit_time_local', `${f.timeFrom}:00`);
   if (f.timeTo) q = q.lte('visit_time_local', `${f.timeTo}:59`);
@@ -23,6 +23,7 @@ function applyExperienceFilters(q, f, tz) {
   if (f.visitType) q = q.eq('visit_type', f.visitType);
   if (f.channel) q = q.eq('channel', f.channel);
   if (f.fileNo) q = q.ilike('file_no', `%${f.fileNo}%`);
+  if (f.createdBy) q = q.eq('created_by', f.createdBy);
   return q;
 }
 
