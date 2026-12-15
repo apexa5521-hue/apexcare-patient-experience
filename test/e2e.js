@@ -30,7 +30,7 @@ function seed(db) {
   t.app_users.push(staff);
   const mk = (username, name, role, branch = null) => ({ id: crypto.randomUUID(), username, name, role, branch,
     password_hash: bcrypt.hashSync('Role-Pass-1', 4), active: true, must_change: false, created_at: new Date().toISOString(), last_login: null });
-  t.app_users.push(mk('officer', 'نورة المتابعة', 'case_officer'), mk('ceo', 'المدير التنفيذي', 'executive'), mk('bm.b', 'مدير بريدة', 'branch_manager', 'بريدة'));
+  t.app_users.push(mk('officer', 'نورة المتابعة', 'case_officer'), mk('ceo', 'المدير التنفيذي', 'executive'), mk('bm.b', 'مدير بريدة', 'branch_manager', 'بريدة'), mk('owner', 'مالك المنصة', 'owner'));
   // Some history so the KPI charts have shape.
   const sentiments = ['إيجابية', 'إيجابية', 'إيجابية', 'محايدة', 'سلبية'];
   const cats = ['وقت الانتظار', 'تأخر الموعد', 'أسلوب التعامل', 'التكلفة والأسعار'];
@@ -85,6 +85,10 @@ async function run() {
     page.on('console', m => { if (m.type() === 'error' && !/fonts\.(googleapis|gstatic)/.test(m.text())) problems.push(m.text()); });
     page.on('pageerror', e => problems.push(e.message));
     const shot = async n => page.screenshot({ path: path.join(OUT, `${vp.name}-${n}.png`), fullPage: true });
+    const noHScrollOn = async (pg, where) => {
+      const over = await pg.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      assert.ok(over <= 0, `${vp.name} ${where}: horizontal page scroll of ${over}px`);
+    };
     const noHScroll = async where => {
       const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       assert.ok(over <= 0, `${vp.name} ${where}: horizontal page scroll of ${over}px`);
@@ -306,6 +310,22 @@ async function run() {
       assert.equal(await page.locator('#csWa').count(), 1, 'WhatsApp button shown for a valid mobile');
       const wa = await page.getAttribute('#csWa', 'href');
       assert.match(wa, /^https:\/\/wa\.me\/9665\d{8}\?text=/);
+      assert.ok(!/%D8%A3%D8%A8%D9%83%D8%B3/.test(wa), 'no hard-coded client name in the message');
+      // Risk assessment: pick a matrix cell (impact 3 × likelihood 4 = 12, high), a harm level, save.
+      await page.waitForSelector('#rkMatrix td[data-i="3"][data-l="4"]');
+      await page.click('#rkMatrix td[data-i="3"][data-l="4"]');
+      await page.selectOption('#rkHarm', 'minor');
+      assert.match(await page.textContent('#rkOut'), /12/);
+      await page.evaluate(() => document.querySelector('#rkBox').scrollIntoView());
+      await shot('15a-case-risk');
+      await page.click('#rkSave');
+      await page.waitForSelector('.risk-panel :text("الأثر 3 × الاحتمالية 4 = 12")');
+      await page.click('#rkRef');
+      await page.waitForSelector('#modalTitle:has-text("مصفوفة المخاطر")');
+      await noHScroll('risk reference');
+      await shot('15b-risk-reference');
+      await page.click('#rkBack');
+      await page.waitForSelector('#evForm');
       await page.selectOption('#evOut', 'تم التواصل');
       await page.fill('#evBody', 'اعتذرنا عن التأخير وشرحنا السبب');
       await page.click('#evForm button[type=submit]');
@@ -322,7 +342,8 @@ async function run() {
       for (const [username, visible, hidden] of [
         ['officer', ['cases', 'calls', 'add'], ['kpi', 'admin']],
         ['ceo', ['cases', 'kpi', 'complaints'], ['add', 'calls', 'admin']],
-        ['bm.b', ['cases', 'kpi', 'add'], ['admin']]
+        ['bm.b', ['cases', 'kpi', 'add'], ['admin', 'owner']],
+        ['owner', ['owner', 'admin', 'cases'], []]
       ]) {
         const ctx2 = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, locale: 'ar-SA', timezoneId: 'Asia/Riyadh' });
         const p2 = await ctx2.newPage();
@@ -333,6 +354,15 @@ async function run() {
         await p2.waitForSelector('#appView:not(.hidden)');
         for (const t of visible) assert.equal(await p2.isVisible(`#tabs button[data-tab=${t}]`), true, `${username} sees ${t}`);
         for (const t of hidden) assert.equal(await p2.isVisible(`#tabs button[data-tab=${t}]`), false, `${username} must not see ${t}`);
+        if (username === 'owner') {
+          await p2.click('#tabs button[data-tab=owner]');
+          await p2.waitForSelector('#ownerTiles .tile');
+          await p2.fill('#orgName', 'مجمع تجريبي');
+          await p2.click('#orgSave');
+          await p2.waitForFunction(() => document.title.includes('مجمع تجريبي'));
+          await noHScrollOn(p2, 'owner');
+          await p2.screenshot({ path: path.join(OUT, `${vp.name}-17-owner.png`), fullPage: true });
+        }
         if (username === 'ceo') {
           await p2.waitForSelector('#caseList .case-card, #caseList .empty');
           await p2.click('#tabs button[data-tab=kpi]');

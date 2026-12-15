@@ -1,4 +1,4 @@
--- Apex Care — patient experience system
+-- PatieMed — patient experience system
 -- Paste into Supabase SQL Editor and run once. Safe to re-run.
 -- No patient names are stored anywhere: patients are identified by file number (+ optional phone).
 
@@ -8,7 +8,7 @@ create table if not exists app_users (
   id uuid primary key default gen_random_uuid(),
   username text unique not null check (username ~ '^[a-z0-9._-]{3,30}$'),
   name text not null,
-  role text not null check (role in ('staff','case_officer','quality_specialist','branch_manager','operations','quality','executive','admin')),
+  role text not null check (role in ('staff','case_officer','quality_specialist','branch_manager','operations','quality','executive','admin','owner')),
   branch text check (branch in ('بريدة','عنيزة')),          -- null = all branches
   password_hash text not null,
   active boolean not null default true,
@@ -208,7 +208,17 @@ create table if not exists cases (
   approved_by text,
   department text,                 -- the department responsible for solving it
   deadline_set_at timestamptz,     -- when a manager gave the deadline (due_at)
-  deadline_set_by text
+  deadline_set_by text,
+  risk_impact smallint check (risk_impact between 1 and 5),             -- risk matrix: impact 1–5
+  risk_likelihood smallint check (risk_likelihood between 1 and 5),     -- risk matrix: likelihood 1–5
+  harm_level text check (harm_level in ('none','minor','moderate','major','catastrophic')),
+  med_category text check (med_category in ('A','B','C','D','E','F','G','H','I')),
+  sentinel boolean not null default false,
+  reportable boolean not null default false,
+  risk_set_at timestamptz,
+  risk_set_by text,
+  ovr_stage text check (ovr_stage in ('review','referral','reply','satisfied','committee','solution')),
+  reply_due_at timestamptz         -- the department's reply is due (2 working days from referral)
 );
 create unique index if not exists cases_source_uniq on cases(source, source_id);
 create index if not exists cases_status_idx on cases(status);

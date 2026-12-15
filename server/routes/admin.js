@@ -5,7 +5,7 @@ const { must, audit } = require('../db');
 const { hashPassword, randomPassword } = require('../auth');
 const {
   ROLES, ROLE_LABELS, PERM_LABELS, DEFAULT_PERMS, DEFAULT_BRANCH_SCOPED, ROLE_PERMS_KEY,
-  normalizeRolePerms, applyRolePerms, currentRolePerms
+  normalizeRolePerms, applyRolePerms, currentRolePerms, OWNER
 } = require('../access');
 const { formatLocal } = require('../time');
 const { isOnline } = require('../presence');
@@ -58,7 +58,9 @@ function adminRoutes() {
 
   r.get('/users', async (req, res) => {
     const users = await must(req.ctx.db.from('app_users').select('*').order('username'));
-    res.json({ ok: true, rows: users.map(u => userRow(u, req.ctx.config.tz)) });
+    // Owner accounts are invisible to the client's admins; the owner sees them.
+    const seeOwners = req.user.role === OWNER;
+    res.json({ ok: true, rows: users.filter(u => seeOwners || u.role !== OWNER).map(u => userRow(u, req.ctx.config.tz)) });
   });
 
   r.post('/users', async (req, res) => {
@@ -83,7 +85,7 @@ function adminRoutes() {
     const patch = {};
     for (const k of ['name', 'role', 'branch', 'active']) if (d[k] !== undefined) patch[k] = d[k];
     const current = await must(db.from('app_users').select('role,branch').eq('id', req.params.id).maybeSingle());
-    if (!current) throw new UserError('المستخدم غير موجود', 404);
+    if (!current || (current.role === OWNER && req.user.role !== OWNER)) throw new UserError('المستخدم غير موجود', 404);
     const role = patch.role ?? current.role, branch = patch.branch !== undefined ? patch.branch : current.branch;
     if (role === 'branch_manager' && !branch) throw new UserError('حدد فرع مدير الفرع');
     let tempPassword = null;

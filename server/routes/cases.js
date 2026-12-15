@@ -8,6 +8,8 @@ const { formatLocal, localToUtc, addDays } = require('../time');
 const { UserError, UUID_RE, BRANCHES, maskPhone, parse, parseFilters } = require('../validate');
 const C = require('../cases');
 const { QUESTIONS } = require('../ratings');
+const R = require('../risk');
+const { loadOrg } = require('../org');
 
 const LIST_LIMIT = 500;
 
@@ -33,7 +35,11 @@ function mapCase(c, user, { tz, userById, doctorNames }) {
     dueAt: formatLocal(c.due_at, tz), overdue: isOverdue(c),
     firstResponseAt: formatLocal(c.first_response_at, tz), closedAt: formatLocal(c.closed_at, tz),
     closeReason: c.close_reason || '', resolution: c.resolution || '', closedBy: c.closed_by || '', approvedBy: c.approved_by || '',
-    department: c.department || '', deadlineSetAt: formatLocal(c.deadline_set_at, tz), deadlineSetBy: c.deadline_set_by || ''
+    department: c.department || '', deadlineSetAt: formatLocal(c.deadline_set_at, tz), deadlineSetBy: c.deadline_set_by || '',
+    risk: R.riskOf(c), riskSetAt: formatLocal(c.risk_set_at, tz), riskSetBy: c.risk_set_by || '',
+    stage: c.ovr_stage || '', stageLabel: (R.STAGES.find(s => s.key === c.ovr_stage) || {}).ar || '',
+    replyDueAt: formatLocal(c.reply_due_at, tz),
+    replyOverdue: c.ovr_stage === 'referral' && !!c.reply_due_at && new Date(c.reply_due_at).getTime() < Date.now()
   };
 }
 
@@ -122,7 +128,7 @@ function caseRoutes() {
   r.get('/assignees', requirePerm('assignCases'), async (req, res) => {
     const scope = branchScope(req.user);
     const users = await must(req.ctx.db.from('app_users').select('id,name,role,branch,active').eq('active', true));
-    const rows = users.filter(u => can(u, 'handleCases') && (!scope || !u.branch || u.branch === scope))
+    const rows = users.filter(u => u.role !== 'owner' && can(u, 'handleCases') && (!scope || !u.branch || u.branch === scope))
       .map(u => ({ id: u.id, name: u.name, role: ROLE_LABELS[u.role], branch: u.branch || '' }))
       .sort((a, b) => a.name.localeCompare(b.name, 'ar'));
     res.json({ ok: true, rows });
@@ -176,6 +182,12 @@ function caseRoutes() {
     await must(req.ctx.db.from('app_settings').upsert({ key: C.DEPARTMENTS_KEY, value: JSON.stringify(rows), updated_at: new Date().toISOString() }, { onConflict: 'key' }));
     await audit(req.ctx.db, req.user.username, 'update_departments', rows.join('، ').slice(0, 280));
     res.json({ ok: true, rows });
+  });
+
+  // The risk matrix and its references (impact, likelihood, bands, harm levels, review stages) + the client's policy number.
+  r.get('/risk-reference', async (req, res) => {
+    const org = await loadOrg(req.ctx.db);
+    res.json({ ok: true, ...R.reference(), policyRef: org.policyRef });
   });
 
   r.get('/:id', async (req, res) => {
@@ -255,6 +267,54 @@ function caseRoutes() {
     if (!notes.length) throw new UserError('لا توجد تغييرات');
     await update(req, c, patch);
     await C.addEvent(req.ctx.db, c.id, req.user.username, 'ملاحظة', { body: notes.join(' · ') });
+    res.json({ ok: true });
+  });
+
+  // Risk assessment (impact × likelihood, harm level, sentinel / reportable). Sets the case severity from the rating band,
+  // and with it the automatic deadline unless a manager gave one.
+  r.post('/:id/risk', requirePerm('assignCases'), async (req, res) => {
+    const c = await loadCase(req, req.params.id);
+    assertBranch(req.user, c.branch);
+    if (c.status === 'مغلقة') throw new UserError('الحالة مغلقة. أعد فتحها أولاً');
+    const v = R.parseRisk(req.body, m => { throw new UserError(m); });
+    const severity = R.severityFor(v), score = v.impact * v.likelihood, band = R.bandOf(score);
+    const patch = {
+      risk_impact: v.impact, risk_likelihood: v.likelihood, harm_level: v.harm, med_category: v.medCategory,
+      sentinel: v.sentinel, reportable: v.reportable, risk_set_at: new Date().toISOString(), risk_set_by: req.user.username, severity
+    };
+    if (!c.deadline_set_at) patch.due_at = C.dueAt(c.created_at, severity);
+    if (!c.ovr_stage) patch.ovr_stage = 'review';
+    await update(req, c, patch);
+    const harm = R.HARM_LEVELS.find(h => h.key === v.harm);
+    await C.addEvent(req.ctx.db, c.id, req.user.username, 'ملاحظة', {
+      body: `تقييم الخطورة: الأثر ${v.impact} × الاحتمالية ${v.likelihood} = ${score} (${band.ar} — ${band.action}) · مستوى الضرر: ${harm.ar}`
+        + (v.medCategory ? ` · فئة خطأ الدواء ${v.medCategory}` : '') + (v.sentinel ? ' · حدث جسيم (Sentinel)' : '') + (v.reportable ? ' · واجب الإبلاغ' : '')
+        + (severity !== c.severity ? ` · الخطورة أصبحت ${severity}` : '')
+    });
+    res.json({ ok: true, severity, score, band: band.key });
+  });
+
+  // Review path: referral to the department (reply due in 2 working days) → reply → satisfied, or the committee → solution.
+  r.post('/:id/stage', requirePerm('assignCases'), async (req, res) => {
+    const c = await loadCase(req, req.params.id);
+    assertBranch(req.user, c.branch);
+    if (c.status === 'مغلقة') throw new UserError('الحالة مغلقة. أعد فتحها أولاً');
+    const stage = String((req.body || {}).stage || '');
+    if (!R.STAGE_KEYS.includes(stage)) throw new UserError('اختر المرحلة');
+    const note = String((req.body || {}).note || '').trim().slice(0, 1000);
+    if (['committee', 'solution'].includes(stage) && !note) throw new UserError('اكتب ملاحظة القرار');
+    const patch = { ovr_stage: stage };
+    let extra = '';
+    if (stage === 'referral') {
+      const org = await loadOrg(req.ctx.db);
+      const due = R.addWorkingDays(Date.now(), R.REPLY_WORKING_DAYS, req.ctx.config.tz, org.weekendDays);
+      patch.reply_due_at = due.toISOString();
+      if (!c.department) throw new UserError('حدد القسم المسؤول أولاً');
+      extra = ` · الرد مطلوب قبل ${formatLocal(due, req.ctx.config.tz)}`;
+    }
+    if (c.status === 'جديدة') patch.status = 'قيد المعالجة';
+    await update(req, c, patch);
+    await C.addEvent(req.ctx.db, c.id, req.user.username, 'ملاحظة', { body: `المرحلة: ${R.STAGES.find(s => s.key === stage).ar}${extra}${note ? ` — ${note}` : ''}` });
     res.json({ ok: true });
   });
 

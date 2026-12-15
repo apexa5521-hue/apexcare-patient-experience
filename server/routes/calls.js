@@ -5,7 +5,7 @@
 
 const express = require('express');
 const { must, countOf, audit } = require('../db');
-const { requirePerm, branchScope, can } = require('../access');
+const { requirePerm, branchScope, can, isTop } = require('../access');
 const { localToUtc, addDays, formatLocal, localParts } = require('../time');
 const { loadSettings, targetFor } = require('../crm');
 const { doctorKey } = require('./complaints');
@@ -130,7 +130,7 @@ function callRoutes() {
       total: count ?? data.length,
       rows: data.filter(c => !(own && scope) || c.assigned_to === req.user.id || !c.branch || c.branch === scope)
         .map(c => mapCall(c, { tz: config.tz, doctorNames, userNames })),
-      callers: own ? [] : users.filter(u => u.active && can(u, 'calls') && u.role !== 'admin').map(u => ({ id: u.id, name: u.name }))
+      callers: own ? [] : users.filter(u => u.active && can(u, 'calls') && !isTop(u.role)).map(u => ({ id: u.id, name: u.name }))
     });
   });
 

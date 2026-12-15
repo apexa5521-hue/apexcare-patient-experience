@@ -303,3 +303,89 @@ test('responsible department and deadline: set by a manager, logged, editable li
   const put = await t.call('PUT', '/api/cases/departments', { token: tok.admin, body: { rows: ['الاستقبال والحجز', ' خدمة العملاء ', 'خدمة العملاء', ''] } });
   assert.deepEqual(put.body.rows, ['الاستقبال والحجز', 'خدمة العملاء']);
 });
+
+test('risk matrix: impact × likelihood sets the band and the case severity; harm level follows the medication category', async () => {
+  const R = require('../server/risk');
+  // the reference bands (NPSA 2008): 1–3 low, 4–6 moderate, 8–12 high, 15–25 extreme — every product of 1..5 × 1..5 is in one
+  for (let i = 1; i <= 5; i++) for (let l = 1; l <= 5; l++) assert.ok(R.bandOf(i * l), `${i}×${l}`);
+  assert.deepEqual([3, 4, 6, 8, 12, 15, 25].map(s => R.bandOf(s).key), ['low', 'moderate', 'moderate', 'high', 'high', 'extreme', 'extreme']);
+  assert.equal(R.HARM_FOR_MED.D, 'none'); assert.equal(R.HARM_FOR_MED.F, 'minor'); assert.equal(R.HARM_FOR_MED.I, 'catastrophic');
+
+  const ref = (await t.call('GET', '/api/cases/risk-reference', { token: tok.officer })).body;
+  assert.equal(ref.impact.length, 5); assert.equal(ref.likelihood.length, 5); assert.equal(ref.bands.length, 4); assert.equal(ref.medCategories.length, 9);
+
+  const e = await t.call('POST', '/api/experiences', { token: tok.staffB, body: neg(docB.id, { fileNo: 'RK-1' }) });
+  const c = caseFor('تجربة سلبية', e.body.id);
+  assert.equal(c.severity, 'بسيطة');
+  assert.equal((await t.call('POST', `/api/cases/${c.id}/risk`, { token: tok.officer, body: { impact: 3, likelihood: 3, harm: 'minor' } })).status, 403, 'managers assess');
+  assert.equal((await t.call('POST', `/api/cases/${c.id}/risk`, { token: tok.quality, body: { impact: 6, likelihood: 3, harm: 'minor' } })).status, 400);
+  assert.equal((await t.call('POST', `/api/cases/${c.id}/risk`, { token: tok.quality, body: { impact: 3, likelihood: 3 } })).status, 400, 'harm level required');
+  const ok = await t.call('POST', `/api/cases/${c.id}/risk`, { token: tok.quality, body: { impact: 3, likelihood: 3, harm: 'minor', reportable: true } });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.deepEqual([ok.body.score, ok.body.band, ok.body.severity], [9, 'high', 'عالية']);
+  const got = (await t.call('GET', `/api/cases/${c.id}`, { token: tok.quality })).body;
+  assert.equal(got.case.severity, 'عالية');
+  assert.equal(got.case.risk.score, 9); assert.equal(got.case.risk.bandLabel, 'خطورة عالية'); assert.ok(got.case.risk.reportable);
+  assert.equal(got.case.stage, 'review');
+  assert.ok(got.events.some(x => /الأثر 3 × الاحتمالية 3 = 9/.test(x.body)));
+  // a medication category decides the harm level; a sentinel event is always high
+  const low = await t.call('POST', `/api/cases/${c.id}/risk`, { token: tok.quality, body: { impact: 1, likelihood: 2, harm: 'none', medCategory: 'h' } });
+  assert.equal(low.body.severity, 'عالية', 'category H is major harm');
+  assert.equal(caseFor('تجربة سلبية', e.body.id).harm_level, 'major');
+  const plain = await t.call('POST', `/api/cases/${c.id}/risk`, { token: tok.quality, body: { impact: 1, likelihood: 2, harm: 'none' } });
+  assert.equal(plain.body.severity, 'بسيطة');
+  assert.equal((await t.call('POST', `/api/cases/${c.id}/risk`, { token: tok.quality, body: { impact: 1, likelihood: 1, harm: 'none', sentinel: true } })).body.severity, 'عالية');
+});
+
+test('incident review path: referral needs a department and gives the reply 2 working days; committee needs a decision note', async () => {
+  const R = require('../server/risk');
+  // Thursday 10:00 Riyadh + 2 working days with Friday off = Sunday
+  const thu = new Date('2026-12-17T07:00:00Z');
+  assert.equal(R.addWorkingDays(thu, 2, 'Asia/Riyadh', [5]).toISOString().slice(0, 10), '2026-12-20');
+  assert.equal(R.addWorkingDays(thu, 2, 'Asia/Riyadh', [5, 6]).toISOString().slice(0, 10), '2026-12-21');
+
+  const e = await t.call('POST', '/api/experiences', { token: tok.staffB, body: neg(docB.id, { fileNo: 'RK-2' }) });
+  const c = caseFor('تجربة سلبية', e.body.id);
+  assert.equal((await t.call('POST', `/api/cases/${c.id}/stage`, { token: tok.quality, body: { stage: 'referral' } })).status, 400, 'department first');
+  assert.equal((await t.call('POST', `/api/cases/${c.id}/plan`, { token: tok.quality, body: { department: 'خدمة العملاء' } })).status, 200);
+  const ref = await t.call('POST', `/api/cases/${c.id}/stage`, { token: tok.quality, body: { stage: 'referral' } });
+  assert.equal(ref.status, 200, JSON.stringify(ref.body));
+  let got = (await t.call('GET', `/api/cases/${c.id}`, { token: tok.quality })).body.case;
+  assert.equal(got.stage, 'referral'); assert.ok(got.replyDueAt); assert.equal(got.replyOverdue, false); assert.equal(got.status, 'قيد المعالجة');
+  assert.equal((await t.call('POST', `/api/cases/${c.id}/stage`, { token: tok.quality, body: { stage: 'committee' } })).status, 400);
+  assert.equal((await t.call('POST', `/api/cases/${c.id}/stage`, { token: tok.quality, body: { stage: 'committee', note: 'تحليل السبب الجذري' } })).status, 200);
+  assert.equal((await t.call('POST', `/api/cases/${c.id}/stage`, { token: tok.quality, body: { stage: 'nope' } })).status, 400);
+  got = (await t.call('GET', `/api/cases/${c.id}`, { token: tok.quality })).body;
+  assert.match(got.case.stageLabel, /لجنة/);
+  assert.ok(got.events.some(x => /أُحيلت للقسم/.test(x.body)));
+});
+
+test('platform owner: above the admin, invisible to the client admin, owns the organisation identity', async () => {
+  const owner = t.addUser({ username: 'u.owner', name: 'المالك', role: 'owner' });
+  const otok = await t.login('u.owner');
+  const me = (await t.call('GET', '/api/auth/me', { token: otok })).body.user;
+  assert.equal(me.roleLabel, 'مالك المنصة');
+  assert.ok(me.perms.includes('manageSetup') && me.perms.includes('deleteData'));
+  // the client admin cannot see, change or create the owner, nor open the owner page
+  assert.ok(!(await t.call('GET', '/api/admin/users', { token: tok.admin })).body.rows.some(x => x.username === 'u.owner'));
+  assert.ok((await t.call('GET', '/api/admin/users', { token: otok })).body.rows.some(x => x.username === 'u.owner'));
+  assert.equal((await t.call('PATCH', `/api/admin/users/${owner.id}`, { token: tok.admin, body: { active: false } })).status, 404);
+  assert.equal((await t.call('POST', '/api/admin/users', { token: tok.admin, body: { username: 'x.owner', name: 'x', role: 'owner' } })).status, 400);
+  assert.equal((await t.call('GET', '/api/owner/overview', { token: tok.admin })).status, 403);
+  assert.ok(!(await t.call('GET', '/api/cases/assignees', { token: otok })).body.rows.some(x => x.name === 'المالك'));
+
+  // organisation identity: public read, owner-only write
+  assert.equal((await t.call('GET', '/api/org')).body.org.platformName, 'PatieMed');
+  assert.equal((await t.call('GET', '/api/org')).body.org.orgName, '');
+  assert.equal((await t.call('PUT', '/api/owner/org', { token: tok.admin, body: { orgName: 'x' } })).status, 403);
+  const put = await t.call('PUT', '/api/owner/org', { token: otok, body: { orgName: '  مجمع  النخبة ', platformName: '', policyRef: 'OVR-01', weekendDays: [5, 6, 9] } });
+  assert.equal(put.status, 200);
+  assert.deepEqual(put.body.org, { orgName: 'مجمع النخبة', platformName: 'PatieMed', policyRef: 'OVR-01', weekendDays: [5, 6] });
+  const pub = (await t.call('GET', '/api/org')).body.org;
+  assert.equal(pub.orgName, 'مجمع النخبة'); assert.equal(pub.weekendDays, undefined);
+  assert.equal((await t.call('GET', '/api/cases/risk-reference', { token: tok.quality })).body.policyRef, 'OVR-01');
+
+  const ov = (await t.call('GET', '/api/owner/overview', { token: otok })).body;
+  assert.ok(ov.totals.users > 5 && ov.totals.cases > 0 && ov.totals.openCases > 0 && ov.totals.openCases <= ov.totals.cases);
+  assert.ok(ov.admins.some(a => a.username === 'u.admin') && ov.byRole.length);
+});

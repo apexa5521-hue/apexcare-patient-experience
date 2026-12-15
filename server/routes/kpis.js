@@ -8,7 +8,7 @@ const { localToUtc, addDays, localParts, formatLocal } = require('../time');
 const { isOnline } = require('../presence');
 const { loadSettings, targetFor } = require('../crm');
 const { parseFilters } = require('../validate');
-const { branchScope, can } = require('../access');
+const { branchScope, can, isTop } = require('../access');
 const { applyExperienceFilters, applyComplaintFilters } = require('../queries');
 
 const EX_COLS = 'id,visit_at,doctor_id,branch,sentiment,category,severity,booking_rating,reception_rating,plan_explained,doctor_rating,channel';
@@ -46,7 +46,7 @@ function kpiRoutes() {
       return byUser.get(u.id);
     };
     // Everyone who makes survey calls is listed, even with nothing yet today.
-    users.filter(u => u.active && can(u, 'calls') && u.role !== 'admin' && (!scope || !u.branch || u.branch === scope)).forEach(entry);
+    users.filter(u => u.active && can(u, 'calls') && !isTop(u.role) && (!scope || !u.branch || u.branch === scope)).forEach(entry);
     const byId = new Map(users.map(u => [u.id, u])), byName = new Map(users.map(u => [u.username, u]));
     for (const e of experiences) {
       const u = byId.get(e.created_by); if (!u) continue;

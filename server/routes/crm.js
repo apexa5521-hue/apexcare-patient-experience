@@ -5,7 +5,7 @@
 
 const express = require('express');
 const { must, audit } = require('../db');
-const { can, requirePerm, ROLE_LABELS } = require('../access');
+const { can, requirePerm, ROLE_LABELS, isTop } = require('../access');
 const { UserError, normalizeFileNo, UUID_RE } = require('../validate');
 const { localToUtc, localParts, addDays } = require('../time');
 const { normalizePhone } = require('../validate');
@@ -45,11 +45,11 @@ function crmRoutes() {
     try { lastHeaders = headersRow ? JSON.parse(headersRow.value) : []; } catch { lastHeaders = []; }
     // Employees who get call lists, for the default targets per employee.
     const people = (await must(db.from('app_users').select('id,name,role,branch,active')))
-      .filter(u => u.active && can(u, 'calls') && u.role !== 'admin')
+      .filter(u => u.active && can(u, 'calls') && !isTop(u.role))
       .map(u => ({ id: u.id, name: u.name, role: u.role, branch: u.branch || '' }));
     res.json({
       ok: true, settings, lastHeaders, doctors, people,
-      roles: Object.entries(ROLE_LABELS).filter(([k]) => k !== 'admin').map(([key, label]) => ({ key, label })),
+      roles: Object.entries(ROLE_LABELS).filter(([k]) => !isTop(k)).map(([key, label]) => ({ key, label })),
       fields: Object.entries(C.FIELDS).map(([key, f]) => ({ key, label: f.label, role: f.role, aliases: f.aliases })),
       errorLabels: C.ERRORS
     });
@@ -114,7 +114,7 @@ function crmRoutes() {
       must(db.from('doctors').select('id,name,name_ar,active')),
       must(db.from('app_users').select('id,name,role,branch,active'))
     ]);
-    const callers = !forCalls ? [] : users.filter(u => u.active && can(u, 'calls') && u.role !== 'admin')
+    const callers = !forCalls ? [] : users.filter(u => u.active && can(u, 'calls') && !isTop(u.role))
       .map(u => ({ id: u.id, name: u.name, branch: u.branch || '', target: C.targetFor(settings, u) }));
     const counts = new Map();
     targets.forEach(t => counts.set(t.doctor, (counts.get(t.doctor) || 0) + 1));

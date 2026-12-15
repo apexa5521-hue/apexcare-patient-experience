@@ -13,8 +13,15 @@ const ROLE_LABELS = {
   operations: 'مدير التشغيل',
   quality: 'مدير الجودة',
   executive: 'المدير التنفيذي',
-  admin: 'مدير النظام'
+  admin: 'مدير النظام',
+  owner: 'مالك المنصة'
 };
+
+// The platform owner sits above the client's system admin: every permission, plus the owner page (client identity,
+// platform overview). The role is given only in the database, never from the admin screens, so a client admin cannot
+// create, see or change an owner account.
+const OWNER = 'owner';
+const isTop = role => role === 'admin' || role === OWNER;
 
 const ALL = ROLES;
 const MANAGERS = ['branch_manager', 'operations', 'quality', 'admin'];
@@ -103,7 +110,11 @@ async function refreshRolePerms(db, { ttlMs = 30000, force = false } = {}) {
 
 function can(user, perm) {
   if (!PERMS[perm]) throw new Error(`unknown permission ${perm}`);
-  return !!user && (user.role === 'admin' || PERMS[perm].includes(user.role));
+  return !!user && (isTop(user.role) || PERMS[perm].includes(user.role));
+}
+
+function requireOwner(req, _res, next) {
+  next(req.user && req.user.role === OWNER ? undefined : new UserError('هذه الصفحة لمالك المنصة فقط', 403));
 }
 
 function requirePerm(perm) {
@@ -127,6 +138,6 @@ function permsOf(user) {
 
 module.exports = {
   ROLES, ROLE_LABELS, PERM_LABELS, DEFAULT_PERMS, DEFAULT_BRANCH_SCOPED, ROLE_PERMS_KEY,
-  can, requirePerm, branchScope, assertBranch, permsOf,
+  OWNER, isTop, can, requirePerm, requireOwner, branchScope, assertBranch, permsOf,
   normalizeRolePerms, applyRolePerms, currentRolePerms, refreshRolePerms
 };

@@ -63,9 +63,10 @@ const SCHEMA = {
   },
   cases: {
     cols: ['id', 'created_at', 'updated_at', 'source', 'source_id', 'branch', 'doctor_id', 'file_no', 'phone', 'summary', 'category',
-      'severity', 'status', 'assigned_to', 'due_at', 'first_response_at', 'close_reason', 'resolution', 'closed_at', 'closed_by', 'approved_by', 'department', 'deadline_set_at', 'deadline_set_by'],
+      'severity', 'status', 'assigned_to', 'due_at', 'first_response_at', 'close_reason', 'resolution', 'closed_at', 'closed_by', 'approved_by', 'department', 'deadline_set_at', 'deadline_set_by',
+      'risk_impact', 'risk_likelihood', 'harm_level', 'med_category', 'sentinel', 'reportable', 'risk_set_at', 'risk_set_by', 'ovr_stage', 'reply_due_at'],
     unique: [['source', 'source_id']],
-    defaults: () => ({ created_at: new Date().toISOString(), updated_at: new Date().toISOString(), severity: 'متوسطة', status: 'جديدة' })
+    defaults: () => ({ created_at: new Date().toISOString(), updated_at: new Date().toISOString(), severity: 'متوسطة', status: 'جديدة', sentinel: false, reportable: false })
   },
   case_events: {
     cols: ['id', 'case_id', 'at', 'username', 'type', 'outcome', 'body'],

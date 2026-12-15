@@ -2,7 +2,7 @@
   "name": "apexcare-patient-experience",
   "version": "1.0.0",
   "private": true,
-  "description": "Apex Care patient experience system (Express + Supabase)",
+  "description": "PatieMed patient experience system (Express + Supabase)",
   "main": "server/index.js",
   "scripts": {
     "start": "node server/index.js",

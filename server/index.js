@@ -15,7 +15,8 @@ function frameAncestors(list) {
 const { createSupabase, dbProblem } = require('./db');
 const { authenticate, requirePasswordChanged, LoginLimiter, Revocations } = require('./auth');
 const { touch } = require('./presence');
-const { requirePerm, refreshRolePerms } = require('./access');
+const { requirePerm, requireOwner, refreshRolePerms } = require('./access');
+const { loadOrg, publicOrg } = require('./org');
 const { UserError } = require('./validate');
 const { UsedTickets, LinkCodes, readPublicKey } = require('./sso');
 const authRoutes = require('./routes/auth');
@@ -27,6 +28,7 @@ const adminRoutes = require('./routes/admin');
 const callRoutes = require('./routes/calls');
 const crmRoutes = require('./routes/crm');
 const caseRoutes = require('./routes/cases');
+const ownerRoutes = require('./routes/owner');
 const { reviewRoutes, googleRoutes, googleCallback } = require('./routes/reviews');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -84,7 +86,7 @@ function createApp({ db, config, http = fetch }) {
         objectSrc: ["'none'"],
         baseUri: ["'self'"],
         formAction: ["'self'"],
-        // shown inside the Apex Care platform's tab; no other site may frame it
+        // shown inside the employee platform's tab; no other site may frame it
         frameAncestors: ["'self'", ...frameAncestors(process.env.FRAME_ANCESTORS)]
       }
     },
@@ -103,6 +105,8 @@ function createApp({ db, config, http = fetch }) {
     const problem = await dbProblem(db);
     res.status(problem ? 503 : 200).json({ ok: !problem, service: 'patient-experience', db: problem ? `error:${problem}` : 'ok', time: new Date().toISOString() });
   });
+  // The client's name and the platform name, for the login page and messages (no secrets in it).
+  app.get('/api/org', async (_req, res) => res.json({ ok: true, org: publicOrg(await loadOrg(db)) }));
   app.use('/api/auth', authRoutes());
   app.use('/api/webhooks', webhookRoutes());
   app.use('/api/google', googleCallback());
@@ -120,6 +124,7 @@ function createApp({ db, config, http = fetch }) {
   app.use('/api/cases', signedIn, caseRoutes());
   app.use('/api/reviews', signedIn, reviewRoutes());
   app.use('/api/google', signedIn, requirePerm('manageSetup'), googleRoutes());
+  app.use('/api/owner', signedIn, requireOwner, ownerRoutes());
 
   app.use('/api', (_req, _res, next) => next(new UserError('المسار غير موجود', 404)));
 
