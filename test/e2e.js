@@ -222,6 +222,19 @@ async function run() {
       await page.click('#dForm button[type=submit]');
       await page.waitForSelector(`#docTable td:has-text("منى السالم ${vp.name}")`);
 
+      // Google reply templates: preview, edit the positive wording, save.
+      await page.waitForSelector('#tpl-ar-pos');
+      await page.click('#tplBox [data-pv="1"]');
+      await page.waitForFunction(() => /نعتذر|نأسف/.test(document.querySelector('#tplPreview').textContent));
+      await page.fill('#tpl-ar-pos', 'شكراً لك من القلب[ وشكرك وصل إلى {الأسماء}].');
+      await page.click('#tplBox [data-pv="5"]');
+      assert.match(await page.textContent('#tplPreview'), /شكراً لك من القلب/);
+      await page.locator('#tplBox').scrollIntoViewIfNeeded();
+      await shot('09a-reply-templates');
+      await page.click('#tplSave');
+      await page.waitForFunction(() => { const t = document.querySelector('#toast.on:not(.err)'); return t && t.textContent.includes('ردود قوقل'); }, { timeout: 10000 });
+      assert.deepEqual(JSON.parse(db._store.tables.app_settings.find(x => x.key === 'google_reply_templates').value).ar.pos, ['شكراً لك من القلب[ وشكرك وصل إلى {الأسماء}].']);
+
       // Roles screen: give reception the analytics, save, check it applies, then back to the defaults.
       const cb = '#rolesTable input[data-perm-key=analytics][data-role=staff]';
       await page.waitForSelector(cb);
@@ -302,8 +315,7 @@ async function run() {
       await page.click('#tabs button[data-tab=reviews]');
       await page.waitForSelector('#revList [data-reply]');
       await page.click('#revList [data-reply]');
-      await page.waitForSelector('#repText');
-      assert.match(await page.inputValue('#repText'), /نعتذر|نأسف/, 'the Google reply opens with a suggestion');
+      await page.waitForFunction(() => document.querySelector('#repText') && /نعتذر|نأسف/.test(document.querySelector('#repText').value));
       await shot('13-reviews-reply');
       await page.click('#modalBody [data-close]');
       await noHScroll('reviews');
@@ -317,12 +329,16 @@ async function run() {
       await page.waitForSelector('#caseList .case-card:has-text("قوقل ماب")');
       assert.equal(await page.locator('#caseList .case-card').count(), 1, 'only the Google case');
       await page.click('#caseList .case-card');
-      await page.waitForSelector('#gRep');
+      await page.waitForFunction(() => document.querySelector('#gRep') && document.querySelector('#gRep').value.length > 20);
       const first = await page.inputValue('#gRep');
       assert.match(first, /نعتذر|نأسف/); assert.match(first, /الانتظار|الاستقبال|التواصل/);
       assert.equal(await page.locator('#csWa').count(), 0);
       await page.click('#gAlt');
       assert.notEqual(await page.inputValue('#gRep'), first);
+      await page.click('#gFree');
+      assert.equal(await page.inputValue('#gRep'), '', 'free reply empties the box');
+      await page.click('#gAlt');
+      assert.ok((await page.inputValue('#gRep')).length > 20);
       await page.evaluate(() => document.querySelector('.g-reply').scrollIntoView());
       await shot('14a-google-case');
       await page.click('#modalBody [data-close]');

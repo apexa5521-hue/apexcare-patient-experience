@@ -1619,7 +1619,27 @@ window.PE_DICT = {
 "سيُنشر الرد علناً على قوقل ماب. متابعة؟": "The reply will be posted publicly on Google Maps. Continue?",
 "تم الرد على قوقل": "Replied on Google",
 "رقم التواصل للرد على قوقل": "Contact number for Google replies",
-"يُذكر في الرد المقترح على التقييمات المنخفضة": "Given in the suggested reply to low ratings"
+"يُذكر في الرد المقترح على التقييمات المنخفضة": "Given in the suggested reply to low ratings",
+"الرد على تقييمات قوقل": "Replies to Google reviews",
+"حفظ الردود": "Save replies",
+"حُفظت ردود قوقل": "Google replies saved",
+"↻ اقتراح": "↻ Suggest",
+"✎ رد حر": "✎ Free reply",
+"قوالب الرد المقترح، وهل تفتح خانة الرد بالاقتراح أو فارغة للرد الحر. الموظفة تقدر تعدّل الرد أو تكتبه بنفسها في كل الأحوال.": "Suggested reply templates, and whether the reply box opens with a suggestion or empty for a free reply. Staff can always edit the reply or write their own.",
+"عند فتح خانة الرد": "When the reply box opens",
+"تُفتح بالرد المقترح (تقدر الموظفة تعدّله)": "Opens with the suggested reply (staff can edit it)",
+"تُفتح فارغة للرد الحر (والاقتراح بزر «اقتراح»)": "Opens empty for a free reply (suggestion with the “Suggest” button)",
+"«اقتراح» يكتب رداً من قوالب الإدارة حسب التقييم ومحتواه، و«رد حر» يفرّغ الخانة لتكتب بنفسك.": "“Suggest” writes a reply from the admin templates based on the rating and its content; “Free reply” empties the box for you to write.",
+"الرد بالعربي": "Arabic replies",
+"تقييم منخفض أو سلبي (1–2 نجوم)": "Low or negative rating (1–2 stars)",
+"تقييم متوسط أو مختلط (3 نجوم)": "Average or mixed rating (3 stars)",
+"تقييم مرتفع وإيجابي (4–5 نجوم)": "High, positive rating (4–5 stars)",
+"التوقيع (سطر في آخر الرد، اتركه فارغاً بدون توقيع)": "Signature (last line of the reply; leave empty for none)",
+"معاينة": "Preview",
+"تقييم نجمة واحدة": "1-star review",
+"3 نجوم": "3 stars",
+"5 نجوم مع اسم طبيب": "5 stars naming a doctor",
+"استعادة الردود الافتراضية؟ (لا تُحفظ حتى تضغط «حفظ الردود»)": "Restore the default replies? (Not saved until you press “Save replies”)"
 }
 ;
 

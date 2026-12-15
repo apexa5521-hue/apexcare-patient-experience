@@ -9,6 +9,7 @@ const { formatLocal, localToUtc, addDays } = require('../time');
 const { UserError, BRANCHES, parse, parseFilters } = require('../validate');
 const G = require('../google');
 const C = require('../cases');
+const T = require('../reply-templates');
 
 const AUTO_SYNC_MS = 30 * 60 * 1000;
 const REVIEW_STATUSES = ['جديد', 'تمت المراجعة'];
@@ -71,6 +72,14 @@ function reviewRoutes() {
       total: rows.length,
       rows: rows.slice(0, 500).map(x => mapReview(x, config.tz))
     });
+  });
+
+  // Suggested public replies: everyone who replies reads them; the admin edits them.
+  r.get('/reply-templates', async (req, res) => res.json({ ok: true, templates: await T.loadTemplates(req.ctx.db), defaults: T.DEFAULTS }));
+  r.put('/reply-templates', requirePerm('manageSetup'), async (req, res) => {
+    const templates = await T.saveTemplates(req.ctx.db, req.body);
+    await audit(req.ctx.db, req.user.username, 'update_reply_templates', templates.mode);
+    res.json({ ok: true, templates });
   });
 
   r.patch('/:id', requirePerm('handleCases'), async (req, res) => {

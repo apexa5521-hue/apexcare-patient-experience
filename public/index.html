@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#eef9ff">
 <script nonce="__CSP_NONCE__">(function(){try{var t=localStorage.getItem('pe_theme');if(t!=='dark'&&t!=='light')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t;}catch(e){}})();</script>
-<script src="/i18n.js?v=14" nonce="__CSP_NONCE__"></script>
+<script src="/i18n.js?v=15" nonce="__CSP_NONCE__"></script>
 <title>PatieMed | Patient Experience & Satisfaction</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1182,6 +1182,11 @@ html[data-theme=dark] #caseView button[aria-pressed=true],html[data-theme=dark] 
             <textarea id="deptList" class="card pad" style="width:100%;min-height:180px" aria-label="الأقسام"></textarea>
           </div>
         </div>
+        <div>
+          <div class="section-head"><div><h2>الرد على تقييمات قوقل</h2><p class="muted small">قوالب الرد المقترح، وهل تفتح خانة الرد بالاقتراح أو فارغة للرد الحر. الموظفة تقدر تعدّل الرد أو تكتبه بنفسها في كل الأحوال.</p></div>
+            <div class="row"><button class="btn sm ghost" id="tplReset" type="button">استعادة الافتراضي</button><button class="btn sm" id="tplSave" type="button">حفظ الردود</button></div></div>
+          <div class="card pad" id="tplBox"><div class="skeleton"></div></div>
+        </div>
       </div>
     </section>
   </main>
@@ -1874,6 +1879,45 @@ $('#crmSave').onclick = e => busy(e.target, async () => {
   loadCrmSettings();
 });
 $('#crmUpload').onclick = crmUploadModal;
+/* ---------- admin: Google reply templates ---------- */
+const TPL_TONES = [['neg', 'تقييم منخفض أو سلبي (1–2 نجوم)'], ['mixed', 'تقييم متوسط أو مختلط (3 نجوم)'], ['pos', 'تقييم مرتفع وإيجابي (4–5 نجوم)']];
+const tplText = list => list.join('\n---\n');
+const tplList = text => text.split(/\n\s*---\s*\n/).map(x => x.trim()).filter(Boolean);
+function renderTplAdmin(v) {
+  const langBox = (lang, title) => `<h3 class="crm-h">${title}</h3>
+    ${TPL_TONES.map(([k, l]) => `<div class="field"><label for="tpl-${lang}-${k}">${l}</label><textarea id="tpl-${lang}-${k}" class="${lang === 'en' ? 'ltr' : ''}" style="min-height:120px">${esc(tplText(v[lang][k]))}</textarea></div>`).join('')}
+    <div class="field"><label for="tpl-${lang}-sig">التوقيع (سطر في آخر الرد، اتركه فارغاً بدون توقيع)</label><input type="text" id="tpl-${lang}-sig" class="${lang === 'en' ? 'ltr' : ''}" maxlength="200" value="${esc(v[lang].signature)}"></div>`;
+  $('#tplBox').innerHTML = `<div class="field"><label>عند فتح خانة الرد</label>
+      <label class="check"><input type="radio" name="tplMode" value="suggest" ${v.mode !== 'free' ? 'checked' : ''}> تُفتح بالرد المقترح (تقدر الموظفة تعدّله)</label>
+      <label class="check"><input type="radio" name="tplMode" value="free" ${v.mode === 'free' ? 'checked' : ''}> تُفتح فارغة للرد الحر (والاقتراح بزر «اقتراح»)</label></div>
+    <div class="alert" style="margin:8px 0 12px"><b>المتغيرات:</b> <code>{الأسماء}</code> من ذُكر في التقييم من الأطباء والموظفين · <code>{المواضيع}</code> مثل وقت الانتظار والاستقبال · <code>{الجوال}</code> رقم التواصل من صفحة المالك · <code>{الجهة}</code> اسم الجهة.
+      <br>ما بين <code>[ ]</code> يُحذف إذا كان المتغير بداخله فارغاً، مثل: <code>[، وسننقل شكرك إلى {الأسماء}]</code>. لأكثر من صيغة لنفس النوع افصل بينها بسطر فيه <code>---</code> فقط.</div>
+    ${langBox('ar', 'الرد بالعربي')}
+    <details class="crm-opts"><summary>الرد بالإنجليزي (للتقييمات المكتوبة بالإنجليزي) — المتغيرات: {names} {topics} {phone} {org}</summary>${langBox('en', 'English replies')}</details>
+    <h3 class="crm-h">معاينة</h3><div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn ghost sm" type="button" data-pv="1">تقييم نجمة واحدة</button><button class="btn ghost sm" type="button" data-pv="3">3 نجوم</button><button class="btn ghost sm" type="button" data-pv="5">5 نجوم مع اسم طبيب</button></div>
+    <div class="reply" id="tplPreview" style="margin-top:8px;white-space:pre-wrap;display:none"></div>`;
+  $$('#tplBox [data-pv]').forEach(b => b.onclick = () => {
+    const r = +b.dataset.pv, doc = revDoctors()[0];
+    const sample = { 1: 'انتظرت ساعة والاستقبال ما ردوا على الجوال', 3: 'الدكتور ممتاز لكن الانتظار طويل', 5: `شكراً للدكتور ${doc ? doc.name_ar || doc.name : 'أحمد'} على التعامل الراقي` }[r];
+    const box = $('#tplPreview'); box.style.display = 'block';
+    box.textContent = `«${sample}»\n\n` + suggestGoogleReply({ rating: r, comment: sample }, 0, readTplAdmin());
+  });
+}
+function readTplAdmin() {
+  const lang = l => Object.fromEntries([...TPL_TONES.map(([k]) => [k, tplList($(`#tpl-${l}-${k}`).value)]), ['signature', $(`#tpl-${l}-sig`).value.trim()]]);
+  return { mode: ($('#tplBox input[name=tplMode]:checked') || {}).value || 'suggest', ar: lang('ar'), en: lang('en') };
+}
+async function loadTplAdmin() {
+  if (!$('#tplBox')) return;
+  try { const r = await api('GET', '/reviews/reply-templates'); S.tplDefaults = r.defaults; renderTplAdmin(r.templates); }
+  catch (e) { if (!e.silent) $('#tplBox').innerHTML = `<p class="small neg-text">${esc(e.message)}</p>`; }
+}
+$('#tplSave').onclick = e => busy(e.target, async () => {
+  const r = await api('PUT', '/reviews/reply-templates', readTplAdmin());
+  S.replyTpl = r.templates; renderTplAdmin(r.templates); toast('حُفظت ردود قوقل');
+});
+$('#tplReset').onclick = () => { if (S.tplDefaults && confirm('استعادة الردود الافتراضية؟ (لا تُحفظ حتى تضغط «حفظ الردود»)')) renderTplAdmin(S.tplDefaults); };
+
 async function loadDepartments() {
   if (!$('#deptList')) return;
   try { $('#deptList').value = (await api('GET', '/cases/departments')).rows.join('\n'); } catch { /* leave empty */ }
@@ -2736,9 +2780,9 @@ async function caseModal(id) {
     ${c.route === 'google' && d ? `<div class="panel g-reply ${d.reply ? 'done' : ''}"><h3>الرد على قوقل ماب</h3>
       <p class="small muted" style="margin:-4px 0 10px">تقييم قوقل لا يصلنا معه رقم جوال، فالتعامل معه بالرد العلني على قوقل ماب.</p>
       ${d.reply ? `<div class="g-done">✓ تم الرد على قوقل ماب${d.repliedBy ? ` · ${esc(d.repliedBy)}` : ''}${d.repliedAt ? ` · <span class="ltr num">${esc(d.repliedAt)}</span>` : ''}</div><div class="reply">${esc(d.reply)}</div>`
-        : can.act ? `<div class="field"><div class="row" style="justify-content:space-between;align-items:center"><label for="gRep">نص الرد (يظهر للجميع على قوقل باسم الجهة)</label><button type="button" class="btn ghost sm" id="gAlt">↻ اقتراح آخر</button></div>
+        : can.act ? `<div class="field"><div class="row" style="justify-content:space-between;align-items:center"><label for="gRep">نص الرد (يظهر للجميع على قوقل باسم الجهة)</label><span class="row" style="gap:6px"><button type="button" class="btn ghost sm" id="gAlt">↻ اقتراح</button><button type="button" class="btn ghost sm" id="gFree">✎ رد حر</button></span></div>
             <textarea id="gRep" maxlength="4000" style="min-height:130px"></textarea>
-            <div class="hint">رد مقترح حسب التقييم ومحتواه. عدّله قبل النشر إن احتجت.</div>
+            <div class="hint">«اقتراح» يكتب رداً من قوالب الإدارة حسب التقييم ومحتواه، و«رد حر» يفرّغ الخانة لتكتب بنفسك.</div>
             <div class="hint" style="color:var(--warn)">لا تذكر اسم المريض أو تفاصيل علاجه في الرد العام.</div></div>
           <div class="actions" style="margin-top:0"><button class="btn" type="button" id="gPost">نشر الرد على قوقل</button></div>`
         : '<p class="small muted" style="margin:0">لم يُرد عليه بعد.</p>'}</div>` : ''}
@@ -2808,10 +2852,7 @@ async function caseModal(id) {
 
   $('#rkRef').onclick = () => { S.riskBack = id; riskRefModal(); };
   if ($('#gRep')) {
-    let variant = 0;
-    const review = { rating: d.rating, comment: d.text };
-    $('#gRep').value = suggestGoogleReply(review, variant);
-    $('#gAlt').onclick = () => { $('#gRep').value = suggestGoogleReply(review, ++variant); };
+    wireReplyBox($('#gRep'), $('#gAlt'), $('#gFree'), { rating: d.rating, comment: d.text });
     $('#gPost').onclick = e => busy(e.target, async () => {
       const comment = $('#gRep').value.trim();
       if (!comment) throw new Error('اكتب نص الرد');
@@ -3394,54 +3435,45 @@ async function mapModal() {
 // the patient or their treatment. Arabic for an Arabic review, English otherwise. `variant` cycles the wording.
 const REPLY_TOPIC = { 'انتظار': 'وقت الانتظار', 'حجز ومواعيد': 'الحجز والمواعيد', 'استقبال': 'الاستقبال', 'أسعار': 'الأسعار',
   'شرح العلاج': 'وضوح الشرح', 'نظافة': 'النظافة', 'تعامل': 'أسلوب التعامل', 'التواصل والرد': 'التواصل والرد' };
-function suggestGoogleReply(x, variant = 0) {
-  const comment = String(x.comment || ''), ar = !comment.trim() || /[\u0600-\u06FF]/.test(comment);
+async function replyTemplates(force) {
+  if (!S.replyTpl || force) S.replyTpl = (await api('GET', '/reviews/reply-templates')).templates;
+  return S.replyTpl;
+}
+// {الأسماء}/{names}, {المواضيع}/{topics}, {الجوال}/{phone}, {الجهة}/{org}; [text] is dropped when a placeholder in it is empty.
+const TPL_KEYS = { 'الأسماء': 'names', names: 'names', 'المواضيع': 'topics', topics: 'topics', 'الجوال': 'phone', phone: 'phone', 'الجهة': 'org', org: 'org' };
+function fillTemplate(text, vals) {
+  const put = t => t.replace(/\{([^{}]+)\}/g, (m, k) => (TPL_KEYS[k.trim()] ? vals[TPL_KEYS[k.trim()]] || '' : m));
+  const empty = t => [...t.matchAll(/\{([^{}]+)\}/g)].some(m => TPL_KEYS[m[1].trim()] && !vals[TPL_KEYS[m[1].trim()]]);
+  return put(String(text || '').replace(/\[([^\[\]]*)\]/g, (m, inner) => (empty(inner) ? '' : inner))).replace(/[ \t]{2,}/g, ' ').trim();
+}
+// A suggested public reply from the admin's templates and the review itself (rating, tone, topics, staff it names).
+// Arabic for an Arabic review, English otherwise. `variant` cycles the wordings of the tone.
+function suggestGoogleReply(x, variant = 0, tpl = S.replyTpl) {
+  if (!tpl) return '';
+  const comment = String(x.comment || ''), ar = !comment.trim() || /[؀-ۿ]/.test(comment);
   const a = comment ? revClassify({ comment }) : { sent: 'unclassified', topics: [] };
   const rating = Number(x.rating) || 0;
-  const tone = rating >= 4 && a.sent !== 'negative' ? 'pos' : rating && rating <= 2 || a.sent === 'negative' ? 'neg' : 'mixed';
+  const tone = rating >= 4 && a.sent !== 'negative' ? 'pos' : (rating && rating <= 2) || a.sent === 'negative' ? 'neg' : 'mixed';
   const docs = revDoctors();
   const names = comment ? [...new Set(revPeople({ comment }).filter(p => p.name).map(p => {
     const d = docs.find(k => k.name === p.name);
     return ar ? (d && d.name_ar ? `د. ${d.name_ar}` : p.name) : (d ? d.name : p.name);
   }))].slice(0, 3) : [];
-  const join = (l, and) => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join('، ')} ${and}${l.at(-1)}`);
-  const topics = a.topics.map(t => REPLY_TOPIC[t.split(' / ')[0]]).filter(Boolean).slice(0, 2);
-  const org = (S.org && S.org.orgName) || '', phone = (S.org && S.org.contactPhone) || '';
-  const pick = list => list[((variant % list.length) + list.length) % list.length];
-  if (ar) {
-    const who = names.length ? join(names, 'و') : '';
-    const about = topics.length ? ` بخصوص ${join(topics, 'و')}` : '';
-    const call = phone ? ` على الرقم ${phone}` : ' مباشرة';
-    const sign = org ? `\n\nفريق تجربة المرضى — ${org}` : '';
-    const body = tone === 'pos' ? pick([
-      `شكراً جزيلاً على تقييمك الجميل وكلماتك الطيبة 🌷 يسعدنا أن تجربتك كانت مميزة${who ? `، وسننقل شكرك إلى ${who}` : ''}. نتمنى لك دوام الصحة والعافية، ونسعد بخدمتك دائماً.`,
-      `نشكرك على ثقتك بنا وعلى مشاركة تجربتك 🙏 كلماتك وسام نعتز به${who ? `، وسيصل شكرك إلى ${who}` : ''}. دمت بصحة وعافية.`,
-      `شكراً لتقييمك ودعمك 🌷 سعداء بخدمتك ونتطلع لرؤيتك مجدداً.`
-    ]) : tone === 'neg' ? pick([
-      `نعتذر لك عن تجربتك، ونشكرك على مشاركة ملاحظتك${about}. نأخذ كل ملاحظة بجدية، وأحلناها للقسم المختص للمراجعة. نرجو تواصلك معنا${call} لنستمع إليك ونخدمك بالشكل الذي تستحقه.`,
-      `شكراً لوقتك في كتابة هذه الملاحظة، ونأسف أن تجربتك لم تكن بالمستوى الذي نطمح له${about}. رضاك يهمنا، ويسعدنا تواصلك معنا${call} لنتابع الأمر معك شخصياً.`,
-      `نأسف لما مررت به، وملاحظتك${about} محل اهتمامنا. نرجو التواصل معنا${call} لنتابعها معك.`
-    ]) : pick([
-      `شكراً لتقييمك وملاحظاتك${who ? `، ويسعدنا ما ذكرته عن ${who}` : ''}. ملاحظتك${about} محل اهتمامنا ونعمل على التحسين باستمرار. يسعدنا تواصلك معنا${call} لأي استفسار.`,
-      `نقدّر مشاركتك لتجربتك، ونأخذ ملاحظتك${about} بعين الاعتبار. نتطلع لخدمتك بشكل أفضل في زيارتك القادمة.`
-    ]);
-    return body + sign;
-  }
-  const who = names.length ? join(names, 'and ') : '';
-  const call = phone ? ` at ${phone}` : ' directly';
-  const sign = org ? `\n\nPatient Experience Team — ${org}` : '';
-  const body = tone === 'pos' ? pick([
-    `Thank you so much for your kind words and great rating! We are delighted your experience was a good one${who ? `, and we will pass your thanks on to ${who}` : ''}. Wishing you good health.`,
-    `Thank you for your trust and for sharing your experience. Your words mean a lot to our team${who ? `, and especially to ${who}` : ''}.`,
-    `Thank you for your rating and support. We look forward to seeing you again.`
-  ]) : tone === 'neg' ? pick([
-    `We are sorry about your experience and thank you for telling us. We take every comment seriously and have passed it to the team concerned. Please contact us${call} so we can listen and make it right.`,
-    `Thank you for taking the time to write this. We regret that your visit did not meet expectations. Please reach us${call} so we can follow up with you personally.`
-  ]) : pick([
-    `Thank you for your rating and feedback. We are working to improve, and we would be glad to hear from you${call}.`,
-    `We appreciate you sharing your experience and will take your comments into account.`
-  ]);
-  return body + sign;
+  const join = (l, and) => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(ar ? '، ' : ', ')} ${and}${l.at(-1)}`);
+  const topics = ar ? a.topics.map(t => REPLY_TOPIC[t.split(' / ')[0]]).filter(Boolean).slice(0, 2) : [];
+  const vals = { names: join(names, ar ? 'و' : 'and '), topics: join(topics, 'و'), phone: (S.org && S.org.contactPhone) || '', org: (S.org && S.org.orgName) || '' };
+  const L = ar ? tpl.ar : tpl.en, list = L[tone];
+  const body = fillTemplate(list[((variant % list.length) + list.length) % list.length], vals);
+  const sign = fillTemplate(L.signature, vals);
+  return sign ? `${body}\n\n${sign}` : body;
+}
+/** Reply box: opens with a suggestion or empty (the admin's choice); «اقتراح» and «رد حر» switch at any time. */
+async function wireReplyBox(box, alt, free, review) {
+  let variant = 0;
+  try { await replyTemplates(); } catch { /* replies still work without suggestions */ }
+  box.value = S.replyTpl && S.replyTpl.mode !== 'free' ? suggestGoogleReply(review) : '';
+  alt.onclick = () => { box.value = suggestGoogleReply(review, box.value ? ++variant : variant); box.focus(); };
+  free.onclick = () => { box.value = ''; box.focus(); };
 }
 
 function replyModal(x) {
@@ -3449,15 +3481,13 @@ function replyModal(x) {
     <div class="row" style="margin:-4px 0 10px">${roStars(x.rating, 16)}<span class="small muted">${esc(x.branch)} · <span class="ltr num">${esc(x.createdAt)}</span></span></div>
     ${x.comment ? `<div class="quote">${esc(x.comment)}</div>` : ''}
     <form id="repForm" class="grid" novalidate>
-      <div class="field"><div class="row" style="justify-content:space-between;align-items:center"><label for="repText">نص الرد (يظهر للجميع على قوقل باسم الجهة)</label><button type="button" class="btn ghost sm" id="repAlt">↻ اقتراح آخر</button></div>
+      <div class="field"><div class="row" style="justify-content:space-between;align-items:center"><label for="repText">نص الرد (يظهر للجميع على قوقل باسم الجهة)</label><span class="row" style="gap:6px"><button type="button" class="btn ghost sm" id="repAlt">↻ اقتراح</button><button type="button" class="btn ghost sm" id="repFree">✎ رد حر</button></span></div>
         <textarea id="repText" name="comment" maxlength="4000" placeholder="شكراً لملاحظتك…" style="min-height:130px"></textarea>
-        <div class="hint">رد مقترح حسب التقييم ومحتواه. عدّله قبل النشر إن احتجت.</div>
+        <div class="hint">«اقتراح» يكتب رداً من قوالب الإدارة حسب التقييم ومحتواه، و«رد حر» يفرّغ الخانة لتكتب بنفسك.</div>
         <div class="hint" style="color:var(--warn)">لا تذكر اسم المريض أو تفاصيل علاجه في الرد العام.</div></div>
       <div class="actions"><button class="btn" type="submit">نشر الرد</button><button type="button" class="btn ghost" data-close>إلغاء</button></div>
     </form>`);
-  let variant = 0;
-  $('#repText').value = suggestGoogleReply(x, variant);
-  $('#repAlt').onclick = () => { $('#repText').value = suggestGoogleReply(x, ++variant); };
+  wireReplyBox($('#repText'), $('#repAlt'), $('#repFree'), x);
   $('#repForm').onsubmit = e => {
     e.preventDefault();
     busy(e.submitter, async () => {
@@ -3873,7 +3903,7 @@ async function loadAdmin() {
     $$('#catTable [data-c]').forEach(b => b.onclick = () => categoryModal(S.adm.categories.find(x => x.id === b.dataset.c)));
   } catch (e) { if (!e.silent) toast(e.message, true); }
   loadRoles();
-  loadCrmSettings(); loadDepartments();
+  loadCrmSettings(); loadDepartments(); loadTplAdmin();
 }
 /* ---------- roles and permissions ---------- */
 function rolesTableHtml(R) {

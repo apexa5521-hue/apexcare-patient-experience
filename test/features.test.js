@@ -413,3 +413,18 @@ test('log by recording date: an experience recorded today for an older visit sho
   assert.ok(byRec.recorders.some(u => u.id === staffId), 'the employee filter lists who records');
   assert.equal((await t.call('GET', '/api/experiences?dateBy=bogus', { token: adminToken })).status, 400);
 });
+
+test('Google reply templates: the admin edits them and picks suggested or free replies', async () => {
+  const T = require('../server/reply-templates');
+  const def = (await t.call('GET', '/api/reviews/reply-templates', { token: staffToken })).body.templates;
+  assert.equal(def.mode, 'suggest'); assert.ok(def.ar.neg.length && def.en.pos.length);
+  assert.equal((await t.call('PUT', '/api/reviews/reply-templates', { token: staffToken, body: { mode: 'free' } })).status, 403);
+  const put = await t.call('PUT', '/api/reviews/reply-templates', { token: adminToken,
+    body: { mode: 'free', ar: { pos: ['  شكراً {الأسماء}  ', ''], neg: [], signature: '' } } });
+  assert.equal(put.status, 200);
+  const v = put.body.templates;
+  assert.equal(v.mode, 'free'); assert.deepEqual(v.ar.pos, ['شكراً {الأسماء}']);
+  assert.deepEqual(v.ar.neg, T.DEFAULTS.ar.neg, 'an emptied tone falls back to the defaults');
+  assert.equal(v.ar.signature, ''); assert.deepEqual(v.en, T.DEFAULTS.en);
+  assert.equal((await t.call('GET', '/api/reviews/reply-templates', { token: staffToken })).body.templates.mode, 'free');
+});
