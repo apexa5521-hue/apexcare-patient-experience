@@ -100,9 +100,46 @@ async function caseIdsFor(db, source, ids) {
   return new Map(rows.map(r => [r.source_id, r.id]));
 }
 
+/**
+ * A Google case is answered by a public reply on the review, made from the platform or written on Google Maps
+ * itself (picked up by the sync). Once the review has a reply the case needs no reply: it is closed as
+ * «تم الرد على قوقل». A case in an incident review (referred to a department or to committee) stays open
+ * for that review and only records the first response. Returns the number of cases changed.
+ */
+async function settleRepliedGoogleCases(db, { reviewIds = null, by = 'النظام' } = {}) {
+  let q = db.from('cases').select('id,source,source_id,status,first_response_at,ovr_stage').eq('source', 'تقييم قوقل')
+    .in('status', ['جديدة', 'قيد المعالجة']);
+  if (reviewIds) q = q.in('source_id', reviewIds.map(String));
+  const open = await must(q);
+  if (!open.length) return 0;
+  const reviews = await must(db.from('google_reviews').select('id,reply,replied_at').in('id', open.map(c => c.source_id)));
+  const replied = new Map(reviews.filter(r => r.reply).map(r => [String(r.id), r]));
+  let n = 0;
+  for (const c of open) {
+    const r = replied.get(String(c.source_id));
+    if (!r) continue;
+    if (c.ovr_stage && c.first_response_at && c.status !== 'جديدة') continue; // already recorded; its review goes on
+    const now = new Date().toISOString();
+    const patch = { updated_at: now };
+    if (!c.first_response_at) patch.first_response_at = r.replied_at || now;
+    if (c.ovr_stage) {
+      if (c.status === 'جديدة') patch.status = 'قيد المعالجة';
+    } else {
+      Object.assign(patch, { status: 'مغلقة', close_reason: 'تم الرد على قوقل', resolution: 'تم الرد على التقييم علناً في قوقل ماب', closed_at: now, closed_by: by });
+    }
+    await must(db.from('cases').update(patch).eq('id', c.id));
+    if (patch.status === 'مغلقة') {
+      await addEvent(db, c.id, by, 'حالة', { body: 'أُقفلت (تم الرد على قوقل): تم الرد على التقييم علناً في قوقل ماب' });
+      await syncSource(db, { ...c, ...patch });
+    }
+    n++;
+  }
+  return n;
+}
+
 module.exports = {
   DEPARTMENTS_KEY, DEFAULT_DEPARTMENTS, cleanDepartments, loadDepartments,
   caseIdsFor, ROUTES, routeOf, experienceChannels,
   SOURCES, CASE_STATUSES, OPEN_STATUSES, CLOSE_REASONS, CONTACT_OUTCOMES, SLA_HOURS,
-  dueAt, openCases, addEvent, syncSource
+  dueAt, openCases, addEvent, syncSource, settleRepliedGoogleCases
 };

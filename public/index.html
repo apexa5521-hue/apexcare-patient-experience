@@ -2837,7 +2837,7 @@ S.caseView = null;
 const CASE_ROUTES = [['', 'كل المصادر', ''], ['call', 'اتصال', 'بالجوال'], ['visit', 'حضوري', 'بالجوال'], ['barcode', 'باركود', 'بالجوال'],
   ['complaint', 'شكوى', 'بالجوال'], ['google', 'قوقل ماب', 'رد علني']];
 const ROUTE_ICON = { call: '☎', visit: '🏥', barcode: '▦', complaint: '⚑', google: '★' };
-const routePill = x => (x.route ? `<span class="pill route-${esc(x.route)}">${ROUTE_ICON[x.route] || ''} ${esc(x.routeLabel)}${x.route === 'google' ? ' · رد علني' : ''}</span>` : '');
+const routePill = x => (x.route ? `<span class="pill route-${esc(x.route)}">${ROUTE_ICON[x.route] || ''} ${esc(x.routeLabel)}</span>` : '');
 S.caseRoute = '';
 function caseQuery() {
   const f = readFilters('#caseFilters');

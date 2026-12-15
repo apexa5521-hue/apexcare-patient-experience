@@ -174,7 +174,10 @@ if (require.main === module) {
   });
   bootstrapAdmin(db).catch(e => console.error('admin bootstrap failed:', e.message))
     .then(() => bootstrapOwner(db, process.env.OWNER_USERNAME))
-    .catch(e => console.error('owner bootstrap failed (run migration 019 first):', e.message));
+    .catch(e => console.error('owner bootstrap failed (run migration 019 first):', e.message))
+    .then(() => require('./cases').settleRepliedGoogleCases(db))
+    .then(n => { if (n) console.log(`[google] settled ${n} follow-up case(s) whose review already has a reply`); })
+    .catch(e => console.error('google case settle failed:', e.message));
 }
 
 async function bootstrapOwner(db, name) {

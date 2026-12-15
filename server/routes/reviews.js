@@ -107,11 +107,9 @@ function reviewRoutes() {
     await audit(db, req.user.username, 'review_reply', review.id);
     const c = await must(db.from('cases').select('id,status,first_response_at').eq('source', 'تقييم قوقل').eq('source_id', review.id).maybeSingle());
     if (c) {
-      const patch = { updated_at: new Date().toISOString() };
-      if (!c.first_response_at) patch.first_response_at = at || new Date().toISOString();
-      if (c.status === 'جديدة') patch.status = 'قيد المعالجة';
-      await must(db.from('cases').update(patch).eq('id', c.id));
       await C.addEvent(db, c.id, req.user.username, 'رسالة', { outcome: 'رد على قوقل', body: comment });
+      // Replied publicly: the case needs no further reply and is closed (unless it is in an incident review).
+      await C.settleRepliedGoogleCases(db, { reviewIds: [review.id], by: req.user.username });
     }
     res.json({ ok: true, caseId: c ? c.id : null });
   });

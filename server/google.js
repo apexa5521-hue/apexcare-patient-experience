@@ -5,7 +5,7 @@
 // The HTTP function is injected (ctx.http) so tests run without the network.
 
 const { must } = require('./db');
-const { openCases } = require('./cases');
+const { openCases, settleRepliedGoogleCases } = require('./cases');
 const { UserError, normalizeBranch, BRANCHES } = require('./validate');
 
 const SCOPE = 'https://www.googleapis.com/auth/business.manage';
@@ -185,6 +185,8 @@ async function syncReviews(ctx) {
       if (!pageToken || reachedOld) break;
     }
   }
+  // Replies written on Google Maps itself close their follow-up cases too.
+  await settleRepliedGoogleCases(ctx.db);
   await setSetting(ctx.db, KEYS.lastSync, started);
   return { fetched, locations: locations.length };
 }
