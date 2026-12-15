@@ -36,4 +36,25 @@ if (require.main === module) {
   });
 }
 
-module.exports = { seedAdmin };
+/**
+ * The platform owner's private account. It is created from the OWNER_USERNAME setting on the
+ * server (Render → Environment), never from the admin page, so the client's admin never sees it
+ * being made. Its temporary password goes to the server log only (the client has no access to
+ * it) and must be changed at first login. An existing account with that name is left untouched.
+ */
+async function seedOwner(db, rawName) {
+  const username = String(rawName || '').trim().toLowerCase();
+  if (!username) return { created: false, reason: 'unset' };
+  if (!/^[a-z0-9._-]{3,30}$/.test(username)) return { created: false, reason: 'invalid' };
+  const existing = await must(db.from('app_users').select('id,role').eq('username', username).maybeSingle());
+  if (existing) return { created: false, reason: existing.role === 'owner' ? 'exists' : 'taken' };
+  const password = randomPassword(12);
+  await must(db.from('app_users').insert({
+    username, name: 'مالك المنصة', role: 'owner', branch: null,
+    password_hash: await hashPassword(password), active: true, must_change: true
+  }));
+  await audit(db, 'system', 'seed_owner', username);
+  return { created: true, username, password };
+}
+
+module.exports = { seedAdmin, seedOwner };

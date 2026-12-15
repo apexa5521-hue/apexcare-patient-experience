@@ -172,7 +172,17 @@ if (require.main === module) {
   createApp({ db, config }).listen(config.port, () => {
     console.log(`patient-experience listening on :${config.port}`);
   });
-  bootstrapAdmin(db).catch(e => console.error('admin bootstrap failed:', e.message));
+  bootstrapAdmin(db).catch(e => console.error('admin bootstrap failed:', e.message))
+    .then(() => bootstrapOwner(db, process.env.OWNER_USERNAME))
+    .catch(e => console.error('owner bootstrap failed (run migration 019 first):', e.message));
+}
+
+async function bootstrapOwner(db, name) {
+  const { seedOwner } = require('./seed-admin');
+  const r = await seedOwner(db, name);
+  if (r.created) console.log(`[owner] created owner account "${r.username}" with temporary password: ${r.password} (must be changed at first login)`);
+  else if (r.reason === 'invalid') console.error('[owner] OWNER_USERNAME must be 3-30 lowercase English letters, digits or . _ -');
+  else if (r.reason === 'taken') console.error('[owner] OWNER_USERNAME is already used by a client account; choose another name');
 }
 
 /**

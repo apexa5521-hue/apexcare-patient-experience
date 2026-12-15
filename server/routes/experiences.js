@@ -2,7 +2,7 @@
 
 const express = require('express');
 const { must, audit } = require('../db');
-const { can, branchScope, requirePerm, assertBranch } = require('../access');
+const { can, branchScope, requirePerm, assertBranch, isTop } = require('../access');
 const { openCases, caseIdsFor, addEvent } = require('../cases');
 const { localToUtc } = require('../time');
 const { applyExperienceFilters, mapExperience } = require('../queries');
@@ -236,7 +236,7 @@ function experienceRoutes() {
     ]);
     // People who record experiences, for the «الموظفة» filter (managers only).
     const recorders = seeAll ? (await must(db.from('app_users').select('id,name,role,active')))
-      .filter(u => u.active && can(u, 'record')).map(u => ({ id: u.id, name: u.name })).sort((a, b) => a.name.localeCompare(b.name, 'ar')) : [];
+      .filter(u => u.active && can(u, 'record') && !isTop(u.role)).map(u => ({ id: u.id, name: u.name })).sort((a, b) => a.name.localeCompare(b.name, 'ar')) : [];
     res.json({
       ok: true,
       total: count ?? data.length,

@@ -19,5 +19,5 @@ alter table cases add column if not exists reply_due_at timestamptz;
 
 notify pgrst, 'reload schema';
 
--- Then make your own account the platform owner (replace the username):
--- update app_users set role = 'owner' where username = 'YOUR_USERNAME';
+-- The owner account is then created from the OWNER_USERNAME setting on the server (see README),
+-- so it never appears on the client admin's page.
