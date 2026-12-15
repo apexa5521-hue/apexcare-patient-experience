@@ -154,6 +154,10 @@ function createApp({ db, config, http = fetch }) {
       status = 413; error = 'حجم الطلب كبير';
     } else {
       console.error(`[${req.method} ${req.originalUrl}]`, err && err.stack ? err.stack : err);
+      // A table or column the code expects is missing: a migration in supabase/migrations was not run yet.
+      if (err && /Could not find the .* in the schema cache|does not exist/i.test(err.message || '')) {
+        status = 503; error = 'قاعدة البيانات تحتاج تحديثاً: شغّل ملفات الترحيل الجديدة في Supabase';
+      }
     }
     res.status(status).json({ ok: false, error });
   });

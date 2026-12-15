@@ -1714,7 +1714,8 @@ window.PE_DICT = {
 "وصل رد قسم": "Reply received from",
 "وصل ردك، شكراً لك": "Your reply was received. Thank you",
 "يفتح رئيس القسم الرابط بدون حساب، يقرأ الحالة (بدون جوال المريض)، ويرسل رده بنموذج: ما حدث، الإجراء الفوري، الأسباب الجذرية، خطة التصحيح ومنع التكرار. الرد يصل هنا مباشرة.": "The head of department opens the link without an account, reads the case (without the patient's mobile), and replies with a form: what happened, immediate action, root causes, corrective plan and prevention. The reply arrives here directly.",
-"يوما عمل من الإحالة). الرابط خاص بهذه الحالة ويُستخدم مرة واحدة.": "working days from referral). The link is for this case only and works once."
+"يوما عمل من الإحالة). الرابط خاص بهذه الحالة ويُستخدم مرة واحدة.": "working days from referral). The link is for this case only and works once.",
+"قاعدة البيانات تحتاج تحديثاً: شغّل ملفات الترحيل الجديدة في Supabase": "The database needs an update: run the new migration files in Supabase"
 }
 ;
 
