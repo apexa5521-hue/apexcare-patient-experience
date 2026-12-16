@@ -20,6 +20,11 @@ const ROOT_CAUSES = ['أداء الموظف أو التزامه', 'الإجرا�
 const TOKEN_RE = /^[A-Za-z0-9_-]{40,60}$/;
 
 const hashToken = t => crypto.createHash('sha256').update(String(t)).digest('hex');
+// The recipient's mobile (staff, not a patient) is kept only as a keyed hash: it proves who opens the link.
+const PHONE_RE = /^05\d{8}$/;
+const MAX_VERIFY_FAILS = 5;
+const phoneHash = (secret, phone) => crypto.createHmac('sha256', String(secret)).update(`referral-phone:${phone}`).digest('hex');
+const cleanPhone = v => String(v || '').replace(/[\s-]/g, '');
 const newToken = () => crypto.randomBytes(32).toString('base64url');
 
 const text = (max, msg) => z.preprocess(v => (v ?? ''), z.string().trim().max(max, msg));
@@ -38,7 +43,7 @@ const replySchema = z.object({
 });
 
 /** Creates a link for the case (any earlier open link stops working) and moves the case to «referral». */
-async function createReferral(req, c, { recipient }) {
+async function createReferral(req, c, { recipient, phone }) {
   const { db, config } = req.ctx;
   if (!c.department) throw new UserError('حدد القسم المسؤول أولاً');
   const now = new Date();
@@ -46,6 +51,7 @@ async function createReferral(req, c, { recipient }) {
   const token = newToken();
   await must(db.from('case_referrals').insert({
     case_id: c.id, token_hash: hashToken(token), department: c.department, recipient: recipient || null,
+    phone_hash: phone ? phoneHash(config.jwtSecret, phone) : null,
     created_by: req.user.username, expires_at: new Date(now.getTime() + LINK_DAYS * 86400000).toISOString()
   }));
   const org = await loadOrg(db);
@@ -56,7 +62,10 @@ async function createReferral(req, c, { recipient }) {
 function mapReferral(r, tz) {
   return {
     id: r.id, department: r.department || '', recipient: r.recipient || '', createdAt: formatLocal(r.created_at, tz), createdBy: r.created_by || '',
-    expiresAt: formatLocal(r.expires_at, tz), revoked: !!r.revoked_at, repliedAt: formatLocal(r.replied_at, tz), reply: r.reply || null
+    expiresAt: formatLocal(r.expires_at, tz), revoked: !!r.revoked_at, repliedAt: formatLocal(r.replied_at, tz), reply: r.reply || null,
+    // Who opened it: verified by the recipient's mobile when one was given, and when / how often it was opened.
+    verified: !!r.phone_hash, opens: r.open_count || 0, firstOpenedAt: formatLocal(r.opened_at, tz), lastOpenedAt: formatLocal(r.last_opened_at, tz),
+    verifyFails: r.verify_fails || 0
   };
 }
 
@@ -77,30 +86,71 @@ async function openReferral(db, token) {
 function referralRoutes() {
   const r = express.Router();
 
-  r.get('/:token', async (req, res) => {
-    const { db, config } = req.ctx;
-    const { ref, c } = await openReferral(db, req.params.token);
+  /** The case as the department sees it; never the patient's phone. */
+  async function casePayload(db, config, ref, c) {
     const [org, doctor] = await Promise.all([
       loadOrg(db),
       c.doctor_id ? must(db.from('doctors').select('name').eq('id', c.doctor_id).maybeSingle()) : null
     ]);
     const risk = R.riskOf(c);
-    res.json({
+    return {
       ok: true, org: { orgName: org.orgName, platformName: org.platformName },
       referral: { department: ref.department || '', recipient: ref.recipient || '', sentAt: formatLocal(ref.created_at, config.tz),
         replyDueAt: formatLocal(c.reply_due_at, config.tz), expiresAt: formatLocal(ref.expires_at, config.tz) },
-      // What the department needs to find and answer the case; never the patient's phone.
       case: { source: c.source, createdAt: formatLocal(c.created_at, config.tz), branch: c.branch || '', fileNo: c.file_no || '',
         doctor: doctor ? doctor.name : '', category: c.category || '', summary: c.summary || '', severity: c.severity,
         risk: risk ? { score: risk.score, bandLabel: risk.bandLabel, harmLabel: risk.harmLabel, sentinel: risk.sentinel } : null },
       causes: ROOT_CAUSES
-    });
+    };
+  }
+
+  async function recordOpen(db, ref) {
+    const now = new Date().toISOString();
+    await must(db.from('case_referrals').update({ opened_at: ref.opened_at || now, last_opened_at: now, open_count: (ref.open_count || 0) + 1 }).eq('id', ref.id));
+  }
+
+  /** A link sent to a mobile opens only for whoever types that mobile; repeated wrong tries stop the link. */
+  async function verify(req, ref, c, phone) {
+    if (!ref.phone_hash) return;
+    const p = cleanPhone(phone);
+    if (PHONE_RE.test(p) && phoneHash(req.ctx.config.jwtSecret, p) === ref.phone_hash) return;
+    const fails = (ref.verify_fails || 0) + 1;
+    const patch = { verify_fails: fails };
+    if (fails >= MAX_VERIFY_FAILS) patch.revoked_at = new Date().toISOString();
+    await must(req.ctx.db.from('case_referrals').update(patch).eq('id', ref.id));
+    if (fails >= MAX_VERIFY_FAILS) {
+      await C.addEvent(req.ctx.db, c.id, 'النظام', 'ملاحظة', { body: `أُوقف رابط رد القسم بعد ${fails} محاولات تحقق خاطئة برقم الجوال` });
+      throw new UserError('أُوقف الرابط بعد محاولات خاطئة متكررة. تواصل مع إدارة الجودة', 410);
+    }
+    throw new UserError(`رقم الجوال لا يطابق الرقم الذي أُرسل له الرابط (بقي ${MAX_VERIFY_FAILS - fails} محاولات)`, 403);
+  }
+
+  r.get('/:token', async (req, res) => {
+    const { db, config } = req.ctx;
+    const { ref, c } = await openReferral(db, req.params.token);
+    if (ref.phone_hash) {
+      // Nothing about the case until the opener proves they are the recipient.
+      const org = await loadOrg(db);
+      return res.json({ ok: true, verify: true, org: { orgName: org.orgName, platformName: org.platformName },
+        referral: { department: ref.department || '', recipient: ref.recipient || '' } });
+    }
+    await recordOpen(db, ref);
+    res.json(await casePayload(db, config, ref, c));
+  });
+
+  r.post('/:token/open', async (req, res) => {
+    const { db, config } = req.ctx;
+    const { ref, c } = await openReferral(db, req.params.token);
+    await verify(req, ref, c, (req.body || {}).phone);
+    await recordOpen(db, ref);
+    res.json(await casePayload(db, config, ref, c));
   });
 
   r.post('/:token', async (req, res) => {
     const { db } = req.ctx;
     const { ref, c } = await openReferral(db, req.params.token);
-    const d = parse(replySchema, req.body);
+    await verify(req, ref, c, (req.body || {}).phone);
+    const d = { ...parse(replySchema, req.body), verifiedPhone: !!ref.phone_hash };
     const at = new Date().toISOString();
     // Mark the link used first, and only if still unused, so two submissions cannot both land.
     const used = await must(db.from('case_referrals').update({ reply: d, replied_at: at }).eq('id', ref.id).is('replied_at', null).select('id'));
@@ -108,7 +158,7 @@ function referralRoutes() {
     await must(db.from('cases').update({ ovr_stage: 'reply', updated_at: at }).eq('id', c.id));
     const plan = d.actions.map((a, i) => `${i + 1}) ${a.action}${a.owner ? ` — ${a.owner}` : ''}${a.due ? ` (${a.due})` : ''}`).join(' ');
     await C.addEvent(db, c.id, `${d.responder} — ${ref.department || 'القسم'}`, 'ملاحظة', {
-      body: `رد القسم عبر الرابط · الأسباب: ${d.causes.join('، ')} · الخطة: ${plan}`
+      body: `رد القسم عبر الرابط${ref.phone_hash ? ' (تحقق بالجوال ✓)' : ''} · الأسباب: ${d.causes.join('، ')} · الخطة: ${plan}`
     });
     res.json({ ok: true });
   });
@@ -116,4 +166,4 @@ function referralRoutes() {
   return r;
 }
 
-module.exports = { ROOT_CAUSES, LINK_DAYS, hashToken, createReferral, mapReferral, referralRoutes, replySchema };
+module.exports = { ROOT_CAUSES, LINK_DAYS, PHONE_RE, hashToken, cleanPhone, createReferral, mapReferral, referralRoutes, replySchema };

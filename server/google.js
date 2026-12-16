@@ -196,6 +196,15 @@ async function postReply(ctx, review, comment) {
   return r.updateTime || new Date().toISOString();
 }
 
+/** Removes the public reply from the review on Google. A reply already gone there counts as removed. */
+async function deleteReply(ctx, review) {
+  try {
+    await gapi(ctx, `${REVIEWS_API}/${review.location}/reviews/${review.id}/reply`, { method: 'DELETE' });
+  } catch (e) {
+    if (e.status !== 404) throw e;
+  }
+}
+
 async function status(ctx) {
   const [refresh, locations, lastSync] = await Promise.all([
     getSetting(ctx.db, KEYS.refresh), getLocations(ctx.db), getSetting(ctx.db, KEYS.lastSync)
@@ -205,6 +214,6 @@ async function status(ctx) {
 
 module.exports = {
   isRecent, CASE_WINDOW_DAYS,
-  KEYS, configured, authUrl, exchangeCode, listGoogleLocations, syncReviews, postReply, status,
+  KEYS, configured, authUrl, exchangeCode, listGoogleLocations, syncReviews, postReply, deleteReply, status,
   getSetting, setSetting, getLocations
 };

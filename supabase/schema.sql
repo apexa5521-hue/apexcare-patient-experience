@@ -239,7 +239,12 @@ create table if not exists case_referrals (
   expires_at timestamptz not null,
   revoked_at timestamptz,
   replied_at timestamptz,
-  reply jsonb                      -- responder, what, immediate, causes, causeDetail, actions, prevention
+  reply jsonb,                     -- responder, what, immediate, causes, causeDetail, actions, prevention, verifiedPhone
+  phone_hash text,
+  opened_at timestamptz,
+  last_opened_at timestamptz,
+  open_count integer not null default 0,
+  verify_fails smallint not null default 0
 );
 create index if not exists case_referrals_case_idx on case_referrals(case_id);
 

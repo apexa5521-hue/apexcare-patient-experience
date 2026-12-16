@@ -341,6 +341,19 @@ async function run() {
       assert.ok((await page.inputValue('#gRep')).length > 20);
       await page.evaluate(() => document.querySelector('.g-reply').scrollIntoView());
       await shot('14a-google-case');
+      // publishing asks for an explicit check first; going back keeps the text
+      const draft = await page.inputValue('#gRep');
+      await page.click('#gPost');
+      await page.waitForSelector('.pub-confirm');
+      assert.equal(await page.isDisabled('.pub-confirm .pc-yes'), true, 'confirm needs the check');
+      assert.ok((await page.textContent('.pub-confirm .quote')).includes(draft.slice(0, 20)));
+      await page.check('.pub-confirm .pc-ok');
+      assert.equal(await page.isDisabled('.pub-confirm .pc-yes'), false);
+      await page.evaluate(() => document.querySelector('.pub-confirm').scrollIntoView());
+      await shot('14b-google-publish-confirm');
+      await page.click('.pub-confirm .pc-no');
+      assert.equal(await page.$('.pub-confirm'), null);
+      assert.equal(await page.inputValue('#gRep'), draft);
       await page.click('#modalBody [data-close]');
       await page.click('#caseRoute button[data-r=""]');
       await page.waitForSelector('#caseList .case-card');
@@ -386,6 +399,15 @@ async function run() {
       const dp = await dctx.newPage();
       dp.on('pageerror', e => problems.push(`dept page: ${e.message}`));
       await dp.goto(link);
+      // sent to a mobile: the case stays hidden until that mobile is typed
+      await dp.waitForSelector('#rfvForm');
+      assert.equal(await dp.$('.ref-case'), null);
+      await dp.fill('#rfvPhone', '0550000000');
+      await dp.click('#rfvForm button[type=submit]');
+      await dp.waitForSelector('#rfvErr:not(.hidden)');
+      await dp.screenshot({ path: path.join(OUT, `${vp.name}-15c2-department-verify.png`), fullPage: true });
+      await dp.fill('#rfvPhone', '0551234567');
+      await dp.click('#rfvForm button[type=submit]');
       await dp.waitForSelector('#refForm');
       assert.equal(await dp.isVisible('#loginView'), false);
       await dp.fill('#rfWhat', 'تأخر الرد على اتصال المريض في وقت الذروة');
@@ -402,6 +424,9 @@ async function run() {
       await dctx.close();
       await page.click('#rfmDone');
       await page.waitForSelector('.ref-reply:has-text("ضغط العمل أو نقص الكادر")');
+      assert.match(await page.textContent('.ref-reply'), /تحقق بالجوال ✓/);
+      assert.match(await page.textContent('.ref-reply .ref-track'), /فُتح: 1 مرة/);
+      assert.match(await page.textContent('.ref-reply .ref-track'), /محاولات تحقق خاطئة: 1/);
       await page.evaluate(() => document.querySelector('.ref-reply').scrollIntoView());
       await shot('15e-case-department-reply');
       await page.selectOption('#evOut', 'تم التواصل');

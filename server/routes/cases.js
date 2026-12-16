@@ -340,12 +340,14 @@ function caseRoutes() {
     assertBranch(req.user, c.branch);
     if (c.status === 'مغلقة') throw new UserError('الحالة مغلقة. أعد فتحها أولاً');
     const recipient = String((req.body || {}).recipient || '').replace(/\s+/g, ' ').trim().slice(0, 80);
-    const { token, due } = await REF.createReferral(req, c, { recipient });
+    const phone = REF.cleanPhone((req.body || {}).phone);
+    if (phone && !REF.PHONE_RE.test(phone)) throw new UserError('رقم الجوال يبدأ بـ 05 ومن 10 أرقام');
+    const { token, due } = await REF.createReferral(req, c, { recipient, phone });
     const patch = { ovr_stage: 'referral', reply_due_at: due.toISOString() };
     if (c.status === 'جديدة') patch.status = 'قيد المعالجة';
     await update(req, c, patch);
     await C.addEvent(req.ctx.db, c.id, req.user.username, 'ملاحظة', {
-      body: `أُحيلت للقسم ${c.department} برابط الرد${recipient ? ` إلى ${recipient}` : ''} · الرد مطلوب قبل ${formatLocal(due, req.ctx.config.tz)}`
+      body: `أُحيلت للقسم ${c.department} برابط الرد${recipient ? ` إلى ${recipient}` : ''}${phone ? ' (يُفتح برقم جواله فقط)' : ''} · الرد مطلوب قبل ${formatLocal(due, req.ctx.config.tz)}`
     });
     res.json({ ok: true, token, replyDueAt: formatLocal(due, req.ctx.config.tz) });
   });

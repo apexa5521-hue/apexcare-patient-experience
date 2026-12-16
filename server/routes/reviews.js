@@ -114,6 +114,29 @@ function reviewRoutes() {
     res.json({ ok: true, caseId: c ? c.id : null });
   });
 
+  // Removing a public reply is a deletion: only those allowed to delete data. The case it had closed opens again.
+  r.delete('/:id/reply', requirePerm('deleteData'), async (req, res) => {
+    const { db } = req.ctx;
+    const review = await must(db.from('google_reviews').select('id,location,branch,reply').eq('id', String(req.params.id)).maybeSingle());
+    if (!review) throw new UserError('التقييم غير موجود', 404);
+    if (!review.reply) throw new UserError('لا يوجد رد على هذا التقييم');
+    assertBranch(req.user, review.branch);
+    await G.deleteReply(req.ctx, review);
+    await must(db.from('google_reviews').update({ reply: null, replied_at: null, status: 'جديد', handled_by: req.user.username }).eq('id', review.id));
+    await audit(db, req.user.username, 'review_reply_delete', review.id);
+    const c = await must(db.from('cases').select('*').eq('source', 'تقييم قوقل').eq('source_id', review.id).maybeSingle());
+    if (c) {
+      await C.addEvent(db, c.id, req.user.username, 'رسالة', { outcome: 'حذف الرد على قوقل', body: `حُذف الرد المنشور: ${review.reply}` });
+      if (c.status === 'مغلقة' && c.close_reason === 'تم الرد على قوقل') {
+        await must(db.from('cases').update({ status: 'قيد المعالجة', close_reason: null, resolution: null, closed_at: null, closed_by: null,
+          updated_at: new Date().toISOString() }).eq('id', c.id));
+        await C.addEvent(db, c.id, req.user.username, 'حالة', { body: 'أُعيد فتح الحالة بعد حذف الرد على قوقل' });
+        await C.syncSource(db, { ...c, status: 'قيد المعالجة' });
+      }
+    }
+    res.json({ ok: true, caseId: c ? c.id : null });
+  });
+
   r.post('/sync', requirePerm('handleCases'), async (req, res) => {
     if (req.ctx.reviewSyncing) throw new UserError('التحديث جارٍ الآن، انتظر قليلاً', 409);
     req.ctx.reviewSyncing = true;

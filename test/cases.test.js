@@ -447,4 +447,38 @@ test('department reply link: private, single use, structured reply lands on the 
   assert.equal((await t.call('POST', `/api/cases/${c.id}/referral/cancel`, { token: tok.quality })).status, 200);
   assert.equal((await t.call('GET', `/api/referral/${third}`)).status, 410);
   assert.equal((await t.call('POST', `/api/cases/${c.id}/referral/cancel`, { token: tok.quality })).status, 400);
+
+  // opens are counted on the case
+  assert.equal(r0.opens, 1); assert.ok(r0.firstOpenedAt); assert.equal(r0.verified, false);
+});
+
+test('department reply link sent to a mobile opens only for that mobile; wrong tries stop it', async () => {
+  const e = await t.call('POST', '/api/experiences', { token: tok.staffB, body: neg(docB.id, { fileNo: 'RF-2' }) });
+  const c = caseFor('تجربة سلبية', e.body.id);
+  await t.call('POST', `/api/cases/${c.id}/plan`, { token: tok.quality, body: { department: 'خدمة العملاء' } });
+  assert.equal((await t.call('POST', `/api/cases/${c.id}/referral`, { token: tok.quality, body: { recipient: 'م', phone: '12345' } })).status, 400);
+  const token = (await t.call('POST', `/api/cases/${c.id}/referral`, { token: tok.quality, body: { recipient: 'مشرفة', phone: '0551112233' } })).body.token;
+  const row = t.db._store.tables.case_referrals.find(x => x.case_id === c.id && !x.revoked_at);
+  assert.ok(row.phone_hash && !JSON.stringify(row).includes('0551112233'), 'the mobile itself is never stored');
+
+  // the page shows nothing about the case before the mobile is checked
+  const gate = (await t.call('GET', `/api/referral/${token}`)).body;
+  assert.equal(gate.verify, true); assert.equal(gate.case, undefined); assert.equal(gate.referral.recipient, 'مشرفة');
+  const bad = await t.call('POST', `/api/referral/${token}/open`, { body: { phone: '0550000000' } });
+  assert.equal(bad.status, 403); assert.match(bad.body.error, /بقي 4/);
+  const open = await t.call('POST', `/api/referral/${token}/open`, { body: { phone: '055 111 2233' } });
+  assert.equal(open.status, 200, JSON.stringify(open.body)); assert.equal(open.body.case.fileNo, 'RF-2');
+
+  const reply = { responder: 'مشرفة الاستقبال', what: 'تأخر في الاستقبال', causes: ['التدريب والمعرفة'], actions: [{ action: 'تدريب الموظفات' }] };
+  assert.equal((await t.call('POST', `/api/referral/${token}`, { body: reply })).status, 403, 'the reply carries the mobile too');
+  assert.equal((await t.call('POST', `/api/referral/${token}`, { body: { ...reply, phone: '0551112233' } })).status, 200);
+  const r0 = (await t.call('GET', `/api/cases/${c.id}`, { token: tok.quality })).body.referrals[0];
+  assert.equal(r0.verified, true); assert.equal(r0.reply.verifiedPhone, true); assert.equal(r0.opens, 1); assert.equal(r0.verifyFails, 2);
+
+  // five wrong tries stop the link
+  const t2 = (await t.call('POST', `/api/cases/${c.id}/referral`, { token: tok.quality, body: { phone: '0551112233' } })).body.token;
+  for (let i = 0; i < 4; i++) assert.equal((await t.call('POST', `/api/referral/${t2}/open`, { body: { phone: '0559999999' } })).status, 403);
+  const last = await t.call('POST', `/api/referral/${t2}/open`, { body: { phone: '0559999999' } });
+  assert.equal(last.status, 410); assert.match(last.body.error, /أُوقف الرابط/);
+  assert.equal((await t.call('POST', `/api/referral/${t2}/open`, { body: { phone: '0551112233' } })).status, 410);
 });

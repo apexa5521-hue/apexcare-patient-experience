@@ -44,6 +44,7 @@ async function googleHttp(url, opts = {}) {
     ] });
   }
   const m = /^https:\/\/mybusiness\.googleapis\.com\/v4\/(accounts\/111\/locations\/90\d)\/reviews(?:\/([^/]+)\/reply)?/.exec(url);
+  if (m && m[2] && opts.method === 'DELETE') return json(200, {});
   if (m && m[2] && opts.method === 'PUT') return json(200, { comment: JSON.parse(opts.body).comment, updateTime: '2026-10-24T10:00:00Z' });
   if (m) return json(200, { reviews: google.reviews[m[1]] || [], averageRating: 3, totalReviewCount: 2 });
   return json(404, { error: { message: 'unexpected ' + url } });
@@ -302,6 +303,20 @@ test('google: full flow — connect, map locations, sync without reviewer names,
   assert.ok(g.rows.length && g.rows.every(r => r.route === 'google'));
   assert.ok(g.routeCounts.google >= 1);
   assert.equal((await t.call('GET', '/api/cases?route=fax', { token: adminToken })).status, 400);
+
+  // deleting the public reply: only those allowed to delete data; it leaves Google and reopens the case it had closed
+  assert.equal((await t.call('DELETE', '/api/reviews/r1/reply', { token: staffToken })).status, 403);
+  const del = await t.call('DELETE', '/api/reviews/r1/reply', { token: adminToken });
+  assert.equal(del.status, 200, JSON.stringify(del.body));
+  assert.equal(del.body.caseId, gc.id);
+  const gone = google.calls.find(x => x.method === 'DELETE');
+  assert.equal(gone.url, `https://mybusiness.googleapis.com/v4/${LOC_B}/reviews/r1/reply`);
+  assert.equal(stored.find(r => r.id === 'r1').reply, null);
+  const reopened = t.db._store.tables.cases.find(c => c.id === gc.id);
+  assert.equal(reopened.status, 'قيد المعالجة'); assert.equal(reopened.close_reason, null);
+  const det2 = (await t.call('GET', `/api/cases/${gc.id}`, { token: adminToken })).body;
+  assert.ok(det2.events.some(e => e.outcome === 'حذف الرد على قوقل'));
+  assert.equal((await t.call('DELETE', '/api/reviews/r1/reply', { token: adminToken })).status, 400);
 });
 
 test('google: a project without API approval gets a clear Arabic message', async () => {

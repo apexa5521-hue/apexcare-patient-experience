@@ -69,9 +69,10 @@ const SCHEMA = {
     defaults: () => ({ created_at: new Date().toISOString(), updated_at: new Date().toISOString(), severity: 'متوسطة', status: 'جديدة', sentinel: false, reportable: false })
   },
   case_referrals: {
-    cols: ['id', 'case_id', 'token_hash', 'department', 'recipient', 'created_at', 'created_by', 'expires_at', 'revoked_at', 'replied_at', 'reply'],
+    cols: ['id', 'case_id', 'token_hash', 'department', 'recipient', 'created_at', 'created_by', 'expires_at', 'revoked_at', 'replied_at', 'reply',
+      'phone_hash', 'opened_at', 'last_opened_at', 'open_count', 'verify_fails'],
     unique: ['token_hash'],
-    defaults: () => ({ created_at: new Date().toISOString() })
+    defaults: () => ({ created_at: new Date().toISOString(), open_count: 0, verify_fails: 0 })
   },
   case_events: {
     cols: ['id', 'case_id', 'at', 'username', 'type', 'outcome', 'body'],
