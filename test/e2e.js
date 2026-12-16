@@ -234,6 +234,18 @@ async function run() {
       await page.click('#tplSave');
       await page.waitForFunction(() => { const t = document.querySelector('#toast.on:not(.err)'); return t && t.textContent.includes('ردود قوقل'); }, { timeout: 10000 });
       assert.deepEqual(JSON.parse(db._store.tables.app_settings.find(x => x.key === 'google_reply_templates').value).ar.pos, ['شكراً لك من القلب[ وشكرك وصل إلى {الأسماء}].']);
+      // departments with who answers referrals (a bad mobile is refused in the API tests)
+      await page.waitForSelector('#deptTable tbody tr');
+      const nurse = page.locator('#deptTable tbody tr').first();
+      await nurse.locator('[data-k=name]').fill('رئيسة القسم');
+      await nurse.locator('[data-k=phone]').fill('0501112222');
+      await page.click('#deptSave');
+      await page.waitForFunction(() => { const t = document.querySelector('#toast.on:not(.err)'); return t && t.textContent.includes('تم حفظ الأقسام'); }, { timeout: 10000 });
+      const firstDept = await nurse.locator('[data-k=dept]').inputValue();
+      assert.equal(JSON.parse(db._store.tables.app_settings.find(x => x.key === 'department_contacts').value)[firstDept].phone, '0501112222');
+      await noHScroll(`${vp.name} departments table`);
+      await page.locator('#deptTable').scrollIntoViewIfNeeded();
+      await shot('09c-departments');
 
       // Roles screen: give reception the analytics, save, check it applies, then back to the defaults.
       const cb = '#rolesTable input[data-perm-key=analytics][data-role=staff]';
@@ -394,6 +406,9 @@ async function run() {
       const link = await page.inputValue('#rfmLink');
       assert.match(link, /\/r\/[A-Za-z0-9_-]{43}$/);
       assert.match(await page.getAttribute('#rfmOut a.wa', 'href'), /^https:\/\/wa\.me\/966551234567\?text=/);
+      // typed once, kept as the department's contact for the next referral
+      const dc = JSON.parse(db._store.tables.app_settings.find(x => x.key === 'department_contacts').value);
+      assert.deepEqual(dc['خدمة العملاء'], { name: 'مشرفة خدمة العملاء', phone: '0551234567' });
       await shot('15c-referral-link');
       const dctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, locale: 'ar-SA', timezoneId: 'Asia/Riyadh' });
       const dp = await dctx.newPage();

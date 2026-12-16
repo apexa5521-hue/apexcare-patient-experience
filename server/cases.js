@@ -39,6 +39,26 @@ const DEPARTMENTS_KEY = 'case_departments';
 const DEFAULT_DEPARTMENTS = ['الاستقبال والحجز', 'خدمة العملاء', 'التمريض', 'الأطباء (القسم الطبي)', 'المالية والتأمين',
   'التشغيل والإدارة', 'الجودة وسلامة المرضى', 'التعقيم والنظافة', 'الصيانة والمرافق', 'تقنية المعلومات'];
 const cleanDepartments = v => (Array.isArray(v) ? [...new Set(v.map(x => String(x ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean).map(x => x.slice(0, 60)))].slice(0, 40) : []);
+// Who answers referrals for each department (name + mobile), kept once by the admin so a referral is one click.
+// Staff contact details, never patients'; shown only to those who refer cases.
+const DEPT_CONTACTS_KEY = 'department_contacts';
+function cleanDeptContacts(v, departments) {
+  const out = {};
+  if (!v || typeof v !== 'object') return out;
+  for (const d of departments) {
+    const x = v[d];
+    if (!x || typeof x !== 'object') continue;
+    const name = String(x.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    const phone = String(x.phone ?? '').replace(/[\s-]/g, '');
+    if (phone && !/^05\d{8}$/.test(phone)) throw Object.assign(new Error(`جوال «${d}»: يبدأ بـ 05 ومن 10 أرقام`), { userMessage: true, status: 400 });
+    if (name || phone) out[d] = { name, phone };
+  }
+  return out;
+}
+async function loadDeptContacts(db, departments) {
+  const { data } = await db.from('app_settings').select('value').eq('key', DEPT_CONTACTS_KEY).maybeSingle();
+  try { return cleanDeptContacts(data ? JSON.parse(data.value) : null, departments); } catch { return {}; }
+}
 async function loadDepartments(db) {
   const { data } = await db.from('app_settings').select('value').eq('key', DEPARTMENTS_KEY).maybeSingle();
   try { const rows = cleanDepartments(data ? JSON.parse(data.value) : null); return rows.length ? rows : DEFAULT_DEPARTMENTS; } catch { return DEFAULT_DEPARTMENTS; }
@@ -138,7 +158,7 @@ async function settleRepliedGoogleCases(db, { reviewIds = null, by = 'النظا
 }
 
 module.exports = {
-  DEPARTMENTS_KEY, DEFAULT_DEPARTMENTS, cleanDepartments, loadDepartments,
+  DEPARTMENTS_KEY, DEFAULT_DEPARTMENTS, cleanDepartments, loadDepartments, DEPT_CONTACTS_KEY, cleanDeptContacts, loadDeptContacts,
   caseIdsFor, ROUTES, routeOf, experienceChannels,
   SOURCES, CASE_STATUSES, OPEN_STATUSES, CLOSE_REASONS, CONTACT_OUTCOMES, SLA_HOURS,
   dueAt, openCases, addEvent, syncSource, settleRepliedGoogleCases

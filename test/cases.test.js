@@ -302,6 +302,19 @@ test('responsible department and deadline: set by a manager, logged, editable li
   assert.equal((await t.call('PUT', '/api/cases/departments', { token: tok.ops, body: { rows: ['أ'] } })).status, 403);
   const put = await t.call('PUT', '/api/cases/departments', { token: tok.admin, body: { rows: ['الاستقبال والحجز', ' خدمة العملاء ', 'خدمة العملاء', ''] } });
   assert.deepEqual(put.body.rows, ['الاستقبال والحجز', 'خدمة العملاء']);
+
+  // each department's referral contact is kept once; only for departments in the list; mobiles only for those who refer
+  const bad = await t.call('PUT', '/api/cases/departments', { token: tok.admin, body: { rows: put.body.rows, contacts: { 'خدمة العملاء': { name: 'س', phone: '123' } } } });
+  assert.equal(bad.status, 400); assert.match(bad.body.error, /خدمة العملاء/);
+  const withC = await t.call('PUT', '/api/cases/departments', { token: tok.admin, body: { rows: put.body.rows,
+    contacts: { 'خدمة العملاء': { name: ' مشرفة  خدمة العملاء ', phone: '055 123 4567' }, 'قسم محذوف': { name: 'x', phone: '0500000000' } } } });
+  assert.equal(withC.status, 200, JSON.stringify(withC.body));
+  assert.deepEqual(withC.body.contacts, { 'خدمة العملاء': { name: 'مشرفة خدمة العملاء', phone: '0551234567' } });
+  assert.equal((await t.call('GET', '/api/cases/departments', { token: tok.quality })).body.contacts['خدمة العملاء'].phone, '0551234567');
+  assert.equal((await t.call('GET', '/api/cases/departments', { token: tok.officer })).body.contacts, undefined);
+  // saving the list alone keeps the contacts
+  await t.call('PUT', '/api/cases/departments', { token: tok.admin, body: { rows: put.body.rows } });
+  assert.ok((await t.call('GET', '/api/cases/departments', { token: tok.admin })).body.contacts['خدمة العملاء']);
 });
 
 test('risk matrix: impact × likelihood sets the band and the case severity; harm level follows the medication category', async () => {

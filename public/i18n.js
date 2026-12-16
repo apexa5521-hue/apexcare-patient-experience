@@ -1747,7 +1747,18 @@ window.PE_DICT = {
 "رقم الجوال لا يطابق الرقم الذي أُرسل له الرابط": "The mobile number does not match the one the link was sent to",
 "بقي": "remaining:",
 "محاولات": "tries",
-"أُوقف الرابط بعد محاولات خاطئة متكررة. تواصل مع إدارة الجودة": "The link was stopped after repeated wrong tries. Contact the Quality Department"
+"أُوقف الرابط بعد محاولات خاطئة متكررة. تواصل مع إدارة الجودة": "The link was stopped after repeated wrong tries. Contact the Quality Department",
+"الأقسام والمسؤول عن الرد": "Departments and who replies",
+"اكتب مسؤول كل قسم وجواله مرة واحدة، وتتعبّأ الإحالة برابط الرد تلقائياً عند اختيار القسم.": "Enter each department's responsible person and mobile once; referrals by reply link fill in automatically when the department is chosen.",
+"المسؤول عن الرد": "Responsible for replies",
+"جواله": "Mobile",
+"+ قسم": "+ Department",
+"حذف القسم": "Remove department",
+"من دليل الأقسام، وتقدر تغيّره لهذه الإحالة": "from the department directory; you can change it for this referral",
+"احفظه مسؤولاً عن هذا القسم للإحالات القادمة": "Save as this department's contact for future referrals",
+"أُنشئ الرابط، لكن لم يُحفظ مسؤول القسم:": "The link was created, but the department contact was not saved:",
+"جوال": "Mobile of",
+"يبدأ بـ 05 ومن 10 أرقام": "must start with 05 and have 10 digits"
 }
 ;
 

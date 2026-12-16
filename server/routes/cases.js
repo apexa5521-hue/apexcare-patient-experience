@@ -187,13 +187,23 @@ function caseRoutes() {
   });
 
   // The departments a case can be given to (the admin keeps the list).
-  r.get('/departments', async (req, res) => res.json({ ok: true, rows: await C.loadDepartments(req.ctx.db) }));
+  // With each department's referral contact for those who refer cases (staff mobiles stay with them).
+  r.get('/departments', async (req, res) => {
+    const rows = await C.loadDepartments(req.ctx.db);
+    const contacts = can(req.user, 'assignCases') || can(req.user, 'manageSetup') ? await C.loadDeptContacts(req.ctx.db, rows) : undefined;
+    res.json({ ok: true, rows, contacts });
+  });
   r.put('/departments', requirePerm('manageSetup'), async (req, res) => {
     const rows = C.cleanDepartments(req.body?.rows);
     if (!rows.length) throw new UserError('أضف قسماً واحداً على الأقل');
-    await must(req.ctx.db.from('app_settings').upsert({ key: C.DEPARTMENTS_KEY, value: JSON.stringify(rows), updated_at: new Date().toISOString() }, { onConflict: 'key' }));
+    const now = new Date().toISOString();
+    if (req.body && 'contacts' in req.body) {
+      const contacts = C.cleanDeptContacts(req.body.contacts, rows);
+      await must(req.ctx.db.from('app_settings').upsert({ key: C.DEPT_CONTACTS_KEY, value: JSON.stringify(contacts), updated_at: now }, { onConflict: 'key' }));
+    }
+    await must(req.ctx.db.from('app_settings').upsert({ key: C.DEPARTMENTS_KEY, value: JSON.stringify(rows), updated_at: now }, { onConflict: 'key' }));
     await audit(req.ctx.db, req.user.username, 'update_departments', rows.join('، ').slice(0, 280));
-    res.json({ ok: true, rows });
+    res.json({ ok: true, rows, contacts: await C.loadDeptContacts(req.ctx.db, rows) });
   });
 
   // The risk matrix and its references (impact, likelihood, bands, harm levels, review stages) + the client's policy number.
